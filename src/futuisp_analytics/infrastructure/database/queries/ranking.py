@@ -9,6 +9,11 @@ _DIAS = "DATEDIFF(op.fecha_pago, f.emitido)"
 _CORTE = "av.corteautomatico"
 
 
+def _escapar_like(texto: str) -> str:
+    """Escapa los comodines LIKE (\\, %, _); en MariaDB `\\` es el escape por defecto."""
+    return texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def construir_query_ranking(buscar: str | None, solo_estandar: bool) -> tuple[str, dict]:
     """Construye el SQL del ranking y sus parámetros (sin :umbral, lo añade el llamador)."""
     filtros_sql = [
@@ -26,7 +31,7 @@ def construir_query_ranking(buscar: str | None, solo_estandar: bool) -> tuple[st
 
     if buscar:
         filtros_sql.append("(u.nombre LIKE :buscar OR u.cedula LIKE :buscar)")
-        params["buscar"] = f"%{buscar}%"
+        params["buscar"] = f"%{_escapar_like(buscar)}%"
 
     where_clause = " AND ".join(filtros_sql)
     periodo = sql_periodo(_DIAS, _CORTE, _PAGADO)

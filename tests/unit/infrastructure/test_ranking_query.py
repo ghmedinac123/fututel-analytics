@@ -55,3 +55,8 @@ def test_sin_fechas():
     sql, params = construir_query_ranking("x", True)
     assert "fecha_inicio" not in sql and "fecha_fin" not in sql
     assert "fecha_inicio" not in params and "fecha_fin" not in params
+
+
+def test_buscar_escapa_comodines_like():
+    _, params = construir_query_ranking(r"ju_an%x\y", True)
+    assert params["buscar"] == r"%ju\_an\%x\\y%"

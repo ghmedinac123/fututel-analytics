@@ -8,6 +8,8 @@ from futuisp_analytics.application.use_cases.obtener_analisis_anual import Obten
 from futuisp_analytics.application.use_cases.obtener_historial_usuario import ObtenerHistorialUsuario
 from futuisp_analytics.application.use_cases.obtener_metricas_mes import ObtenerMetricasMes
 from futuisp_analytics.application.use_cases.obtener_ranking_global import ObtenerRankingGlobal
+from futuisp_analytics.application.ports.cache import CachePort
+from futuisp_analytics.application.services.cache_en_memoria import CacheConMemo
 from futuisp_analytics.infrastructure.cache.redis_cache import redis_cache
 from futuisp_analytics.infrastructure.config.settings import get_settings
 from futuisp_analytics.infrastructure.database.connection import get_db_session
@@ -196,14 +198,18 @@ async def obtener_top_usuarios_endpoint(
     }
 
 
-def get_cache():
+# Una sola instancia por worker: el memo persiste entre peticiones.
+_cache_ranking = CacheConMemo(redis_cache)
+
+
+def get_cache() -> CachePort:
     """Dependencia: caché de la aplicación."""
-    return redis_cache
+    return _cache_ranking
 
 
 def get_ranking_use_case(
     session: AsyncSession = Depends(get_db_session),
-    cache=Depends(get_cache),
+    cache: CachePort = Depends(get_cache),
 ) -> ObtenerRankingGlobal:
     """Dependencia: caso de uso del ranking (dueño del snapshot cacheado)."""
     return ObtenerRankingGlobal(

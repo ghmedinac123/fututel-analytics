@@ -25,6 +25,7 @@ class RedisCache:
             db=settings.redis_db,
             decode_responses=True,
             socket_connect_timeout=5,
+            socket_timeout=2,
             socket_keepalive=True,
         )
         
@@ -46,7 +47,7 @@ class RedisCache:
             if value:
                 return json.loads(value)
         except Exception as e:
-            logger.warning(f"Error obteniendo de caché: {e}")
+            logger.warning("Error obteniendo de caché: %s", e)
         
         return None
     
@@ -68,7 +69,7 @@ class RedisCache:
             await self._client.setex(key, ttl, serialized)
             return True
         except Exception as e:
-            logger.warning(f"Error guardando en caché: {e}")
+            logger.warning("Error guardando en caché: %s", e)
             return False
     
     async def delete(self, key: str) -> bool:
@@ -80,7 +81,7 @@ class RedisCache:
             await self._client.delete(key)
             return True
         except Exception as e:
-            logger.warning(f"Error eliminando de caché: {e}")
+            logger.warning("Error eliminando de caché: %s", e)
             return False
     
     async def clear_pattern(self, pattern: str) -> int:
@@ -97,7 +98,7 @@ class RedisCache:
                 return await self._client.delete(*keys)
             return 0
         except Exception as e:
-            logger.warning(f"Error limpiando patrón: {e}")
+            logger.warning("Error limpiando patrón: %s", e)
             return 0
 
 

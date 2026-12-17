@@ -7,15 +7,19 @@ from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
 
 class PeriodoClasificador:
     """
-    Servicio de dominio que encapsula la lógica de clasificación de períodos.
-    
-    Reglas de negocio:
-    - OPTIMO: Pago días 1-10 desde emisión
-    - ACEPTABLE: Pago días 11 hasta día de corte
-    - CRITICO: Pago después de corte hasta día 30
-    - PENDIENTE: Sin pago o después de día 30
+    Servicio de dominio que clasifica el período de pago de una factura.
+
+    Con pago, según los días entre emisión y pago (precedencia exacta):
+    - dias <= 10: OPTIMO (incluye pagos adelantados, dias < 0)
+    - dias <= corte: ACEPTABLE
+    - dias <= 30: CRITICO
+    - si no: PENDIENTE
+    Un dia_corte None se trata como 15.
+
+    Sin pago: EN_PLAZO si no está pagada y aún no supera el corte; si no,
+    PENDIENTE (estado "No pagado") o SIN_PAGO.
     """
-    
+
     @staticmethod
     def clasificar(
         estado_factura: str,

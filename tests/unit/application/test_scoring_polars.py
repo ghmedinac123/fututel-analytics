@@ -75,7 +75,8 @@ def test_total_cero_da_score_cero_y_sin_evaluar():
 
 
 def test_paridad_exhaustiva_incluye_empates_de_redondeo():
-    """Polars redondea distinto a Python en empates (p. ej. 75/8 = 9.375)."""
+    """agregar_score (Polars) coincide con ScoreCalculator en todas las combinaciones,
+    incluidos los empates de redondeo (p. ej. 75/8 = 9.375)."""
     filas = [
         {
             "total_facturas": t,

@@ -199,3 +199,16 @@ async def test_locks_acotados():
     assert not [k for k in m._locks if ":a:" in k or ":b:" in k or ":c:" in k or ":d:" in k]
     await caso.snapshot(None, True)
     assert set(m._locks) <= {"ranking:snapshot:all:std1", "ranking:snapshot:all:std0"}
+
+
+@pytest.mark.asyncio
+async def test_contrato_usuarios_tiene_las_13_claves():
+    caso, _ = _caso(FILAS)
+    res = await caso.execute()
+    esperado = [
+        "usuario_id", "nombre", "cedula", "telefono", "correo", "direccion", "estado",
+        "score", "nivel_riesgo", "total_facturas", "facturas_puntuales",
+        "facturas_morosas", "dias_mora_promedio",
+    ]
+    for u in res["usuarios"]:
+        assert sorted(u) == sorted(esperado)

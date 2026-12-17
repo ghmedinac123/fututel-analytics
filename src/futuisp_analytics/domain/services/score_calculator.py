@@ -55,7 +55,7 @@ class ScoreCalculator:
     def calcular_nivel_riesgo(
         score: float, 
         total_facturas: int,
-        umbral_minimo: int = 2  # ✅ NUEVO: Parámetro configurable con default
+        umbral_minimo: int = 2
     ) -> str:
         """
         Determina nivel de riesgo según score.
@@ -63,12 +63,11 @@ class ScoreCalculator:
         Args:
             score: Score calculado (0-100)
             total_facturas: Total de facturas históricas
-            umbral_minimo: Mínimo de facturas para evaluar (default: 3)
+            umbral_minimo: Mínimo de facturas para evaluar (default: 2)
             
         Returns:
             Nivel de riesgo: BAJO, MEDIO, ALTO, CRITICO, SIN_EVALUAR
         """
-        # ✅ NUEVO: Validar umbral configurable
         if total_facturas < umbral_minimo:
             return "SIN_EVALUAR"
         
