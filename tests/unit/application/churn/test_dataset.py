@@ -1,0 +1,107 @@
+"""Tests de población, etiqueta y fotos del dataset de churn."""
+from datetime import date, timedelta
+
+import polars as pl
+
+from futuisp_analytics.application.churn.dataset import (
+    construir_dataset,
+    foto,
+    foto_actual,
+    fotos_entrenables,
+)
+from futuisp_analytics.application.churn.hechos import HechosChurn
+
+T = date(2026, 6, 1)
+
+
+def d(dias_antes: int) -> date:
+    return T - timedelta(days=dias_antes)
+
+
+def hechos(clientes, facturas) -> HechosChurn:
+    """clientes: (id, fr, diapago, corte, credito); facturas: (id, emitido)."""
+    c = pl.DataFrame(
+        [(i, "ACTIVO", fr, None, dp, co, 1, cr) for i, fr, dp, co, cr in clientes],
+        schema={
+            "id": pl.Int64, "estado": pl.Utf8, "fr": pl.Date, "fecha_retirado_cruda": pl.Date,
+            "diapago": pl.Int64, "corteautomatico": pl.Int64, "zona": pl.Int64,
+            "credito": pl.Int8,
+        },
+        orient="row",
+    )
+    f = pl.DataFrame(
+        [(i, e, 50.0, None) for i, e in facturas],
+        schema={"idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64, "fp": pl.Date},
+        orient="row",
+    )
+    s = pl.DataFrame(schema={"idcliente": pl.Int64, "fecha": pl.Date})
+    return HechosChurn(facturas=f, clientes=c, soporte=s)
+
+
+def facturas_ok(i=1):
+    return [(i, d(200)), (i, d(10))]
+
+
+def ids(df):
+    return df["usuario_id"].to_list()
+
+
+def test_poblacion_basica_dentro():
+    h = hechos([(1, None, 2, 15, 0)], facturas_ok())
+    assert ids(foto(h, T, True)) == [1]
+    assert foto(h, T, True)["T"].to_list() == [T]
+
+
+def test_sin_factura_en_45_dias_fuera():
+    h = hechos([(1, None, 2, 15, 0)], [(1, d(200)), (1, d(46))])
+    assert ids(foto(h, T, True)) == []
+
+
+def test_antiguedad_dos_meses_fuera():
+    h = hechos([(1, None, 2, 15, 0)], [(1, d(60)), (1, d(10))])
+    assert ids(foto(h, T, True)) == []
+
+
+def test_no_estandar():
+    h = hechos([(1, None, 5, 15, 0)], facturas_ok())
+    assert ids(foto(h, T, True)) == []
+    assert ids(foto(h, T, False)) == [1]
+
+
+def test_retirado_antes_de_t_fuera():
+    h = hechos([(1, d(1), 2, 15, 0)], facturas_ok())
+    assert ids(foto(h, T, True)) == []
+
+
+def test_etiqueta_limite():
+    h = hechos(
+        [(1, T + timedelta(days=59), 2, 15, 0), (2, T + timedelta(days=60), 2, 15, 0),
+         (3, None, 2, 15, 0)],
+        facturas_ok(1) + facturas_ok(2) + facturas_ok(3),
+    )
+    df = construir_dataset(h, [T])
+    assert dict(zip(ids(df), df["y"].to_list())) == {1: 1, 2: 0, 3: 0}
+    assert df.schema["y"] == pl.Int8
+    assert "fr" not in df.columns
+
+
+def test_credito_fuera_de_foto_actual():
+    h = hechos([(1, None, 2, 15, 1)], facturas_ok())
+    assert ids(foto(h, T, True, con_credito=False)) == [1]
+    assert ids(foto_actual(h, T)) == []
+    assert "y" not in foto_actual(hechos([(1, None, 2, 15, 0)], facturas_ok()), T).columns
+
+
+def test_dataset_sin_fotos_esquema():
+    h = hechos([(1, None, 2, 15, 0)], facturas_ok())
+    vacio = construir_dataset(h, [])
+    llena = construir_dataset(h, [T])
+    assert vacio.height == 0
+    assert vacio.schema == llena.schema
+
+
+def test_fotos_entrenables():
+    fs = fotos_entrenables(date(2026, 12, 17))
+    assert fs[0] == date(2024, 7, 1)
+    assert fs[-1] == date(2026, 10, 1)
+    assert len(fs) == 28
