@@ -105,3 +105,25 @@ def test_fotos_entrenables():
     assert fs[0] == date(2024, 7, 1)
     assert fs[-1] == date(2026, 10, 1)
     assert len(fs) == 28
+
+
+def test_factura_exactamente_en_t_menos_45_dentro():
+    h = hechos([(1, None, 2, 15, 0)], [(1, d(200)), (1, d(45))])
+    assert ids(foto(h, T, True)) == [1]
+
+
+def test_antiguedad_exacta_tres_meses_dentro():
+    h = hechos([(1, None, 2, 15, 0)], [(1, d(90)), (1, d(10))])
+    assert ids(foto(h, T, True)) == [1]
+
+
+def test_fr_igual_a_t_dentro_y_positivo():
+    h = hechos([(1, T, 2, 15, 0)], facturas_ok())
+    assert ids(foto(h, T, True)) == [1]
+    assert construir_dataset(h, [T])["y"].to_list() == [1]
+
+
+def test_fr_no_se_expone():
+    h = hechos([(1, None, 2, 15, 0)], facturas_ok())
+    assert "fr" not in foto(h, T, True).columns
+    assert "fr" not in foto_actual(h, T).columns
