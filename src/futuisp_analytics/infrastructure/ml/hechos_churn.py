@@ -119,7 +119,8 @@ class ExtractorHechosChurn:
         )
         return df.select(
             pl.col("id").cast(pl.Int64),
-            pl.col("nombre").cast(pl.Utf8),
+            pl.col("nombre").cast(pl.Utf8).str.strip_chars()
+            .pipe(lambda c: pl.when(c != "").then(c)).fill_null("Sin nombre"),
             pl.coalesce(
                 pl.when(pl.col("movil") != "").then(pl.col("movil")),
                 pl.when(pl.col("telefono") != "").then(pl.col("telefono")),

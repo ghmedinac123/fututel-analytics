@@ -24,27 +24,12 @@ class MetricasModelo(BaseModel):
 
 class DatasetInfo(BaseModel):
     """Información del dataset de entrenamiento."""
-    samples_train: int | None = Field(None, description="Filas de entrenamiento (no se conserva con el modelo temporal)", examples=[5452])
-    samples_test: int | None = Field(None, description="Filas de prueba (no se conserva con el modelo temporal)", examples=[1363])
+    samples_train: int = Field(..., description="Filas del tramo de entrenamiento", examples=[5452])
+    samples_test: int = Field(..., description="Filas del tramo de prueba", examples=[1363])
     churn_rate: float = Field(..., description="Tasa de churn (%)", examples=[16.96])
     filas: int | None = Field(None, description="Filas totales del dataset")
     fotos: int | None = Field(None, description="Fotos (cortes mensuales) del dataset")
     solo_estandar: bool | None = Field(None, description="Entrenado solo con clientes estándar")
-
-
-class TopFeature(BaseModel):
-    """Feature importante del modelo."""
-    feature: str = Field(..., description="Nombre de la feature", examples=["dias_pago_ultimos_3m"])
-    importance: float = Field(..., description="Importancia relativa (0-1)", examples=[0.3581])
-
-
-class ResultadoEntrenamiento(BaseModel):
-    """Resultado del entrenamiento del modelo."""
-    success: bool = Field(..., description="Indica si el entrenamiento fue exitoso", examples=[True])
-    model_path: str = Field(..., description="Ruta donde se guardó el modelo")
-    metrics: MetricasModelo = Field(..., description="Métricas de evaluación")
-    dataset: DatasetInfo = Field(..., description="Información del dataset")
-    top_features: List[TopFeature] = Field(..., description="Top 5 features más importantes")
 
 
 # ✅ ACTUALIZADO: Agregado total_facturas
@@ -103,6 +88,7 @@ class ResultadoBatch(BaseModel):
     """Resultado de predicción masiva."""
     total_en_riesgo: int = Field(..., description="Total de usuarios en riesgo encontrados", examples=[145])
     riesgo_minimo: float = Field(..., description="Umbral de riesgo aplicado (%)", examples=[70.0])
+    total_sin_limite: int | None = Field(None, description="Usuarios sobre el umbral antes de aplicar limit")
     usuarios: List[UsuarioEnRiesgo] = Field(..., description="Lista de usuarios en riesgo")
 
 

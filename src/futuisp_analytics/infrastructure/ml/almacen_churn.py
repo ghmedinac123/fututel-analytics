@@ -96,6 +96,10 @@ class AlmacenChurn:
             "regla_vieja": resultado.metricas_regla_vieja,
             "umbrales": resultado.umbrales,
             "particion": {k: [f.isoformat() for f in v] for k, v in resultado.particion.items()},
+            "filas_por_tramo": {
+                tramo: dataset.filter(pl.col("T").is_in(fotos)).height
+                for tramo, fotos in resultado.particion.items()
+            },
             "params": resultado.params,
             "importancias": resultado.importancias,
             "calidad": calidad,

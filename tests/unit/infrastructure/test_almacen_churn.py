@@ -36,6 +36,9 @@ def test_ida_y_vuelta_modelo_y_metadata(tmp_path, modelo_entrenado, dataset_sint
     assert meta["version"] == "churn_a" and meta["promovido"] is True
     assert meta["particion"] == {"prueba": ["2026-01-01"]}
     assert meta["regla_vieja"] == {"pr_auc": 0.2} and meta["solo_estandar"] is True
+    assert meta["filas_por_tramo"]["prueba"] == dataset_sintetico.filter(
+        pl.col("T") == date(2026, 1, 1)
+    ).height
     assert len(meta["dataset_sha256"]) == 64 and meta["importancias"][0]["importance"] == 1.0
     assert almacen.listar()[0]["version"] == "churn_a"
     assert (tmp_path / "churn" / "churn_a" / "dataset.parquet").exists()

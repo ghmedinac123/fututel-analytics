@@ -32,7 +32,7 @@ DETALLE_SIN_MODELO = (
 )
 DETALLE_FUERA_DE_POBLACION = (
     "Cliente {id} fuera de la población evaluada "
-    "(no estándar, <3 meses, sin facturación en 45 días o retirado)"
+    "(no estándar, con crédito, <3 meses, sin facturación en 45 días o retirado)"
 )
 DETALLE_ERROR = "Error interno al consultar las predicciones de churn"
 DESC_SOLO_ESTANDAR = (
@@ -63,6 +63,11 @@ def get_consultas(
     return ConsultasChurn(almacen, contactos)
 
 
+def get_consultas_modelo(almacen: AlmacenChurn = Depends(get_almacen)) -> ConsultasChurn:
+    """Dependencia: consultas de metadata del modelo, sin acceso a la BD."""
+    return ConsultasChurn(almacen)
+
+
 def _sin_datos(detalle: str) -> HTTPException:
     return HTTPException(status_code=503, detail=detalle)
 
@@ -82,7 +87,7 @@ async def entrenar_modelo_churn():
 
 
 @router.get("/model/info", response_model=InfoModelo)
-async def obtener_info_modelo(consultas: ConsultasChurn = Depends(get_consultas)):
+async def obtener_info_modelo(consultas: ConsultasChurn = Depends(get_consultas_modelo)):
     """Información del modelo vigente."""
     try:
         return consultas.info()
@@ -93,7 +98,7 @@ async def obtener_info_modelo(consultas: ConsultasChurn = Depends(get_consultas)
 
 
 @router.get("/model/list", response_model=ListaModelos)
-async def listar_modelos(consultas: ConsultasChurn = Depends(get_consultas)):
+async def listar_modelos(consultas: ConsultasChurn = Depends(get_consultas_modelo)):
     """Lista las versiones de modelo guardadas."""
     try:
         return consultas.listar()

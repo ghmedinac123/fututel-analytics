@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from futuisp_analytics.infrastructure.ml.almacen_churn import AlmacenChurn
 from futuisp_analytics.interfaces.api.main import app
+from futuisp_analytics.infrastructure.database.connection import get_db_session
 from futuisp_analytics.interfaces.api.v1.endpoints.ml import get_almacen, get_consultas
 from futuisp_analytics.application.churn.consultas import ConsultasChurn
 
@@ -24,6 +25,7 @@ META = {
     "baseline": {"pr_auc": 0.1}, "regla_vieja": {"pr_auc": 0.05}, "umbrales": UMBRALES,
     "calidad": {"filas": 1000, "fotos": 10, "positivos": 20, "tasa": 0.02,
                 "positivos_por_foto": {}},
+    "filas_por_tramo": {"entrenamiento": 700, "calibracion": 100, "prueba": 200},
     "solo_estandar": True, "variables": ["dias_sin_pago", "zona"],
 }
 
@@ -48,7 +50,7 @@ def _predicciones() -> pl.DataFrame:
 async def _contactos(ids: list[int]) -> pl.DataFrame:
     return pl.DataFrame({
         "id": [i for i in ids if i != 3],
-        "nombre": [f"Cliente {i}" for i in ids if i != 3],
+        "nombre": [None if i == 2 else f"Cliente {i}" for i in ids if i != 3],
         "telefono": ["300"] * len([i for i in ids if i != 3]),
         "correo": ["a@b.c"] * len([i for i in ids if i != 3]),
         "direccion": ["Calle 1"] * len([i for i in ids if i != 3]),
@@ -64,6 +66,12 @@ def almacen(tmp_path):
 def client(almacen):
     app.dependency_overrides[get_almacen] = lambda: almacen
     app.dependency_overrides[get_consultas] = lambda: ConsultasChurn(almacen, _contactos)
+
+    async def sin_bd():
+        raise AssertionError("info/list no deben usar la BD")
+        yield
+
+    app.dependency_overrides[get_db_session] = sin_bd
     yield TestClient(app)  # Sin `with`: no ejecuta el lifespan.
     app.dependency_overrides.clear()
 
@@ -111,6 +119,10 @@ def test_usuario_completo(client, con_datos):
     }
 
 
+def test_usuario_con_nombre_nulo(client, con_datos):
+    assert client.get("/api/v1/ml/predict/churn/2").json()["nombre_completo"] == "Sin nombre"
+
+
 def test_usuario_sin_contacto_usa_rellenos(client, con_datos):
     d = client.get("/api/v1/ml/predict/churn/3").json()
     assert d["nombre_completo"] == "Sin nombre" and d["telefono"] == "Sin teléfono"
@@ -119,12 +131,15 @@ def test_usuario_sin_contacto_usa_rellenos(client, con_datos):
 def test_batch_umbral_por_defecto_es_medio_y_ordena(client, con_datos):
     d = client.get("/api/v1/ml/predict/churn/batch").json()
     assert d["riesgo_minimo"] == 10.0 and d["total_en_riesgo"] == 4
+    assert d["total_sin_limite"] == 4
+    assert d["usuarios"][1]["nombre_completo"] == "Sin nombre"
     assert [u["usuario_id"] for u in d["usuarios"]] == [1, 2, 3, 4]
 
 
 def test_batch_limit_y_umbral_explicito(client, con_datos):
     d = client.get("/api/v1/ml/predict/churn/batch?limit=2").json()
-    assert [u["usuario_id"] for u in d["usuarios"]] == [1, 2] and d["total_en_riesgo"] == 4
+    assert [u["usuario_id"] for u in d["usuarios"]] == [1, 2]
+    assert d["total_en_riesgo"] == 2 and d["total_sin_limite"] == 4
     d = client.get("/api/v1/ml/predict/churn/batch?riesgo_minimo=30").json()
     assert d["riesgo_minimo"] == 30.0 and [u["usuario_id"] for u in d["usuarios"]] == [1, 2]
     assert client.get("/api/v1/ml/predict/churn/batch?riesgo_minimo=101").status_code == 422
@@ -139,6 +154,8 @@ def test_info_incluye_metricas_heredadas_y_nuevas(client, con_datos):
     assert m["umbrales_nivel"] == UMBRALES and m["calidad"]["filas"] == 1000
     assert d["modelo_actual"]["dataset"]["solo_estandar"] is True
     assert d["modelo_actual"]["dataset"]["churn_rate"] == 2.0
+    assert d["modelo_actual"]["dataset"]["samples_train"] == 700
+    assert d["modelo_actual"]["dataset"]["samples_test"] == 200
     assert d["modelo_actual"]["features_count"] == 2 and d["features"] == META["variables"]
 
 
@@ -164,3 +181,39 @@ def test_error_interno_no_expone_detalle(almacen):
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 500 and "secreto" not in r.text
+
+
+def test_info_version_antigua_sin_filas_por_tramo(client, almacen, con_datos, caplog):
+    meta = {k: v for k, v in META.items() if k != "filas_por_tramo"}
+    (almacen._raiz / "metadata.json").write_text(json.dumps([meta]))
+    with caplog.at_level("WARNING"):
+        d = client.get("/api/v1/ml/model/info").json()
+    assert d["modelo_actual"]["dataset"]["samples_train"] == 0
+    assert "filas_por_tramo" in caplog.text
+
+
+class _Resultado:
+    def keys(self):
+        return ["id", "nombre", "telefono", "movil", "correo", "direccion"]
+
+    def fetchall(self):
+        return [(1, "Ana", "111", "300", "a@x.com", "Calle 9")]
+
+
+class _SesionFalsa:
+    async def execute(self, query, params=None):
+        return _Resultado()
+
+
+def test_cableado_de_produccion(almacen, con_datos):
+    async def sesion():
+        yield _SesionFalsa()
+
+    app.dependency_overrides[get_almacen] = lambda: almacen
+    app.dependency_overrides[get_db_session] = sesion
+    try:
+        r = TestClient(app).get("/api/v1/ml/predict/churn/1")
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 200
+    assert r.json()["nombre_completo"] == "Ana" and r.json()["telefono"] == "300"

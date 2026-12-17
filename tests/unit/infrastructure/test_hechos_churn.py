@@ -94,13 +94,15 @@ async def test_contactos_movil_preferente():
         (1, "Ana", "111", "300", None, None),
         (2, "Beto", "222", "", "b@x.com", "Calle 1"),
         (3, "Cami", None, None, "", "  "),
+        (4, None, None, None, None, None),
     ])
-    df = await ExtractorHechosChurn(s).contactos([1, 2, 3])
-    assert s.params == {"ids": [1, 2, 3]}
+    df = await ExtractorHechosChurn(s).contactos([1, 2, 3, 4])
+    assert s.params == {"ids": [1, 2, 3, 4]}
     assert df.columns == ["id", "nombre", "telefono", "correo", "direccion"]
-    assert df["telefono"].to_list() == ["300", "222", "Sin teléfono"]
-    assert df["correo"].to_list() == ["Sin correo", "b@x.com", "Sin correo"]
-    assert df["direccion"].to_list() == ["Sin dirección", "Calle 1", "Sin dirección"]
+    assert df["telefono"].to_list() == ["300", "222", "Sin teléfono", "Sin teléfono"]
+    assert df["correo"].to_list() == ["Sin correo", "b@x.com", "Sin correo", "Sin correo"]
+    assert df["direccion"].to_list() == ["Sin dirección", "Calle 1", "Sin dirección", "Sin dirección"]
+    assert df["nombre"].to_list() == ["Ana", "Beto", "Cami", "Sin nombre"]
 
 
 @pytest.mark.asyncio

@@ -1,11 +1,14 @@
 """Consultas de solo lectura sobre las predicciones de churn precalculadas."""
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 import polars as pl
 
 from futuisp_analytics.application.churn.evaluacion import RECOMENDACIONES
+
+logger = logging.getLogger(__name__)
 
 CONTACTO_VACIO = {
     "nombre": "Sin nombre",
@@ -41,7 +44,7 @@ class ConsultasChurn:
     def __init__(
         self,
         almacen: AlmacenLectura,
-        contactos: Callable[[list[int]], Awaitable[pl.DataFrame]],
+        contactos: Callable[[list[int]], Awaitable[pl.DataFrame]] | None = None,
     ):
         self._almacen = almacen
         self._contactos = contactos
@@ -59,8 +62,13 @@ class ConsultasChurn:
         return meta
 
     async def _contacto_por_id(self, ids: list[int]) -> dict[int, dict]:
+        if self._contactos is None:
+            raise RuntimeError("ConsultasChurn sin fuente de contactos")
         df = await self._contactos(ids)
-        return {fila["id"]: fila for fila in df.iter_rows(named=True)}
+        return {
+            fila["id"]: {k: fila[k] or relleno for k, relleno in CONTACTO_VACIO.items()}
+            for fila in df.iter_rows(named=True)
+        }
 
     async def usuario(self, usuario_id: int) -> dict | None:
         """Predicción detallada de un cliente, o None si no está en la población evaluada."""
@@ -119,13 +127,22 @@ class ConsultasChurn:
                 "promedio_dias_pago": float(fila["promedio_dias_pago"] or 0.0),
                 "total_facturas": int(fila["total_facturas"] or 0),
             })
-        return {"total_en_riesgo": total, "riesgo_minimo": round(umbral, 2), "usuarios": usuarios}
+        return {
+            "total_en_riesgo": len(usuarios),
+            "total_sin_limite": total,
+            "riesgo_minimo": round(umbral, 2),
+            "usuarios": usuarios,
+        }
 
     def info(self) -> dict:
         """Información del modelo vigente: métricas, dataset, variables y versiones."""
         meta = self._actual()
         metricas = meta["metricas"]
         calidad = meta["calidad"]
+        filas_tramo = meta.get("filas_por_tramo")
+        if filas_tramo is None:
+            logger.warning("Versión %s sin filas_por_tramo; se informa 0", meta["version"])
+            filas_tramo = {}
         return {
             "modelo_actual": {
                 "fecha_entrenamiento": meta["entrenado_en"],
@@ -139,6 +156,8 @@ class ConsultasChurn:
                     "calidad": calidad,
                 },
                 "dataset": {
+                    "samples_train": filas_tramo.get("entrenamiento", 0),
+                    "samples_test": filas_tramo.get("prueba", 0),
                     "churn_rate": round(calidad["tasa"] * 100, 2),
                     "filas": calidad["filas"],
                     "fotos": calidad["fotos"],
