@@ -20,11 +20,15 @@ scripts/churn_job.sh entrenar --archivar-legado
 
 El script ejecuta `docker compose --profile jobs run --rm churn-job "$@"` desde
 la raíz del repo y añade la salida a `logs/churn_job.log`. Conserva el código de
-salida del job. La BD de MikroWisp se usa solo en lectura.
+salida del job. Usa `-T` (sin TTY, apto para cron). La BD de MikroWisp se usa solo en lectura.
 
 La imagen es la misma de `api` (`futuisp-analytics-api:local`, construida por el
 servicio `api`); `churn-job` no tiene build propio. La imagen debe construirse
 con `docker compose build api` antes del primer job.
+
+Un lock (`flock -n` sobre `logs/.churn_job.lock`) evita solapes: `puntuar` y
+`entrenar` no corren a la vez. Si hay otro job en curso, el script sale con
+código 75 sin ejecutar nada.
 
 ## Límites
 
