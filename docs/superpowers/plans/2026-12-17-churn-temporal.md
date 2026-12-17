@@ -14,7 +14,7 @@
 3. `infrastructure/ml/almacen_churn.py` guarda modelo, metadata, dataset y predicciones en el volumen `models/`.
 4. `cli/churn.py` ejecuta los jobs `entrenar` y `puntuar` en un servicio de compose con límites. Los endpoints de `ml.py` solo leen.
 
-**Tech Stack:** Python 3.12, Polars (parquet nativo, sin pyarrow), XGBoost, scikit-learn (IsotonicRegression, métricas), SHAP, Optuna (opcional), FastAPI, Docker Compose.
+**Tech Stack:** Python 3.12, Polars (parquet nativo, sin pyarrow), XGBoost, scikit-learn (LogisticRegression para calibración Platt, métricas), SHAP, Optuna (opcional), FastAPI, Docker Compose.
 
 **Spec:** `docs/superpowers/specs/2026-12-17-churn-temporal-design.md`. Lo de ONU queda fuera; ver `2026-12-17-churn-onu-pendiente.md`.
 
@@ -237,7 +237,7 @@
 - Consumes: `VARIABLES`, `evaluacion.*` y `calidad.DatasetInvalido`.
 - Produces:
   - `particionar(dataset) -> dict[str, list[date]]`: claves `entrenamiento`, `calibracion`, `hueco` y `prueba`, según las Global Constraints. Lanza `DatasetInvalido` si quedan menos de 6 fotos de entrenamiento.
-  - `class ModeloChurn`: envuelve el `XGBClassifier` y un `IsotonicRegression(out_of_bounds="clip")`.
+  - `class ModeloChurn`: envuelve el `XGBClassifier` y una calibración Platt (`LogisticRegression` sobre el logit del score crudo), estrictamente monótona.
     - `predecir(df) -> np.ndarray`: probabilidad calibrada 0–1, usando las columnas `VARIABLES` en orden.
     - `booster`: la propiedad para SHAP.
     - Se puede serializar con joblib.

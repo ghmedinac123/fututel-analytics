@@ -76,7 +76,7 @@ El usuario quiere lo más importante: **un dataset confiable, depurado de los da
    - Nunca se usa un split aleatorio.
 5. **Modelo.**
    - XGBoost, que ya es dependencia, con desbalance manejado (`scale_pos_weight`).
-   - Probabilidades **calibradas** (isotónica sobre un tramo de validación temporal).
+   - Probabilidades **calibradas** (Platt sobre el logit, ajustada en un tramo de validación temporal; preserva el orden del modelo. Se descartó la isotónica porque sus escalones crean empates que degradan el top-K: medido en datos reales, PR-AUC 0,048 frente a 0,055).
    - Optuna es opcional, acotado en trials y en tiempo.
 6. **Métricas que importan a cartera.**
    - **precision@K**: de los K clientes con más riesgo de cada foto de prueba, cuántos se retiraron. K = 50, 100 y 200.
