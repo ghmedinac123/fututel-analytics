@@ -37,8 +37,12 @@ def _escribir_atomico(destino: Path, escribir: Callable[[Path], None]) -> None:
     """Escribe en `<destino>.tmp` y reemplaza el destino de forma atómica."""
     destino.parent.mkdir(parents=True, exist_ok=True)
     tmp = destino.with_name(destino.name + ".tmp")
-    escribir(tmp)
-    os.replace(tmp, destino)
+    try:
+        escribir(tmp)
+        os.replace(tmp, destino)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _escribir_json(destino: Path, datos: Any) -> None:
@@ -72,6 +76,8 @@ class AlmacenChurn:
     ) -> None:
         """Persiste modelo, dataset y metadata; si fue promovido, lo marca como ACTUAL."""
         carpeta = self._raiz / version
+        if carpeta.exists():
+            raise ValueError(f"La versión {version} ya existe y no se sobrescribe")
         _escribir_atomico(carpeta / "modelo.joblib", lambda tmp: joblib.dump(resultado.modelo, tmp))
         ruta_dataset = carpeta / "dataset.parquet"
         _escribir_atomico(

@@ -88,3 +88,24 @@ def test_archivar_legado_idempotente(tmp_path):
 
 def test_archivar_legado_sin_archivos(tmp_path):
     AlmacenChurn(tmp_path / "no_existe").archivar_legado()
+
+
+def test_version_existente_no_se_sobrescribe(tmp_path, modelo_entrenado, dataset_sintetico):
+    almacen = AlmacenChurn(tmp_path)
+    resultado = _resultado(modelo_entrenado.modelo, True)
+    _guardar(almacen, resultado, dataset_sintetico, "churn_a")
+    with pytest.raises(ValueError, match="churn_a"):
+        _guardar(almacen, resultado, dataset_sintetico, "churn_a")
+    assert len(almacen.listar()) == 1
+
+
+def test_fallo_de_escritura_limpia_tmp(tmp_path):
+    from futuisp_analytics.infrastructure.ml.almacen_churn import _escribir_atomico
+
+    def falla(tmp):
+        tmp.write_text("parcial")
+        raise OSError("disco lleno")
+
+    with pytest.raises(OSError):
+        _escribir_atomico(tmp_path / "x.json", falla)
+    assert list(tmp_path.iterdir()) == []

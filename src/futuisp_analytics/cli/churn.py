@@ -68,13 +68,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         resumen = asyncio.run(_ejecutar(args))
+        print(json.dumps(resumen, ensure_ascii=False, allow_nan=False, indent=2, default=str))
     except DatasetInvalido as exc:
         logging.getLogger(__name__).error("Dataset inválido: %s", exc)
         return EXIT_DATASET_INVALIDO
     except Exception:
         logging.getLogger(__name__).exception("Falló la ejecución de churn")
         return EXIT_ERROR
-    print(json.dumps(resumen, ensure_ascii=False, allow_nan=False, indent=2, default=str))
     return EXIT_OK
 
 
