@@ -61,7 +61,7 @@ def particionar(dataset: pl.DataFrame) -> dict[str, list[date]]:
     }
 
 
-def _matriz(df: pl.DataFrame) -> np.ndarray:
+def matriz(df: pl.DataFrame) -> np.ndarray:
     return df.select(VARIABLES).cast(pl.Float64).to_numpy()
 
 
@@ -87,7 +87,7 @@ class ModeloChurn:
 
     def predecir(self, df: pl.DataFrame) -> np.ndarray:
         """Probabilidad calibrada (0-1) de retiro a 60 días."""
-        crudo = self._clasificador.predict_proba(_matriz(df))[:, 1]
+        crudo = self._clasificador.predict_proba(matriz(df))[:, 1]
         return self._calibrador.predict_proba(_logit(crudo))[:, 1]
 
 
@@ -135,8 +135,8 @@ def _buscar_params(
     import optuna
 
     optuna.logging.set_verbosity(optuna.logging.CRITICAL)
-    x_tr, y_tr = _matriz(train), train["y"].to_numpy()
-    x_ca, y_ca = _matriz(calib), calib["y"].to_numpy()
+    x_tr, y_tr = matriz(train), train["y"].to_numpy()
+    x_ca, y_ca = matriz(calib), calib["y"].to_numpy()
 
     def objetivo(trial: "optuna.Trial") -> float:
         params = {
@@ -207,10 +207,10 @@ def entrenar(
     else:
         params = dict(PARAMS_DEFECTO)
 
-    clf = _clasificador(params, spw, n_jobs, semilla).fit(_matriz(train), y_tr)
+    clf = _clasificador(params, spw, n_jobs, semilla).fit(matriz(train), y_tr)
     clf.get_booster().feature_names = list(VARIABLES)
     calibrador = LogisticRegression(C=1e6, max_iter=1000).fit(
-        _logit(clf.predict_proba(_matriz(calib))[:, 1]), y_ca
+        _logit(clf.predict_proba(matriz(calib))[:, 1]), y_ca
     )
     modelo = ModeloChurn(clf, calibrador)
 

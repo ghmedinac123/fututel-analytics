@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 
 from futuisp_analytics.application.churn.evaluacion import nivel
-from futuisp_analytics.application.churn.explicacion import TEXTOS, explicar
+from futuisp_analytics.application.churn.explicacion import TEXTOS, explicar, factores
 from futuisp_analytics.application.churn.puntuacion import puntuar
 from futuisp_analytics.application.churn.variables import VARIABLES
 
@@ -76,8 +76,32 @@ def test_puntuar_columnas_orden_y_nivel(modelo_entrenado, foto):
         assert len(json.loads(sj)) == 3
 
 
-def test_factores_sin_riesgo_destacado(modelo_entrenado, foto):
-    out = puntuar(modelo_entrenado.modelo, modelo_entrenado.umbrales, foto)
-    for factores, sj in zip(out["factores"].to_list(), out["shap_json"].to_list()):
-        if factores == ["Sin factores de riesgo destacados"]:
-            assert not any(e["direccion"] == "aumenta_riesgo" for e in json.loads(sj))
+def _e(feature, direccion):
+    return {"feature": feature, "direccion": direccion, "explicacion": f"texto {feature}"}
+
+
+def test_factores_todo_reduce_riesgo():
+    fila = [_e("dias_sin_pago", "reduce_riesgo"), _e("zona", "reduce_riesgo")]
+    assert factores(fila) == ["Sin factores de riesgo destacados"]
+
+
+def test_factores_incluye_riesgo_fuera_del_top_3_de_shap():
+    fila = [_e(f, "reduce_riesgo") for f in ("a", "b", "c")] + [
+        _e("dias_sin_pago", "aumenta_riesgo")
+    ]
+    assert factores(fila) == ["texto dias_sin_pago"]
+
+
+def test_factores_excluye_mes_y_zona_y_limita_a_3():
+    fila = [_e("mes", "aumenta_riesgo"), _e("zona", "aumenta_riesgo")] + [
+        _e(f, "aumenta_riesgo") for f in ("a", "b", "c", "d")
+    ]
+    assert factores(fila) == ["texto a", "texto b", "texto c"]
+
+
+def test_puntuar_vacio_conserva_esquema(modelo_entrenado, foto):
+    r = modelo_entrenado
+    esperado = puntuar(r.modelo, r.umbrales, foto).schema
+    vacio = puntuar(r.modelo, r.umbrales, foto.clear())
+    assert vacio.height == 0
+    assert vacio.schema == esperado

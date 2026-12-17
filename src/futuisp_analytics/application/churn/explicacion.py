@@ -3,7 +3,7 @@ import numpy as np
 import polars as pl
 import shap
 
-from futuisp_analytics.application.churn.entrenamiento import ModeloChurn, _matriz
+from futuisp_analytics.application.churn.entrenamiento import ModeloChurn, matriz
 from futuisp_analytics.application.churn.variables import VARIABLES
 
 TEXTOS: dict[str, str] = {
@@ -25,6 +25,7 @@ TEXTOS: dict[str, str] = {
     "zona": "Zona {v:.0f}",
 }
 SIN_FACTORES = "Sin factores de riesgo destacados"
+NO_ACCIONABLES = frozenset({"mes", "zona"})
 AUMENTA, REDUCE = "aumenta_riesgo", "reduce_riesgo"
 
 
@@ -38,10 +39,10 @@ def contribuciones(modelo: ModeloChurn, df: pl.DataFrame) -> list[list[dict]]:
     """Contribuciones de todas las variables por fila, de mayor a menor |impacto| (SHAP en lote)."""
     if df.is_empty():
         return []
-    matriz = _matriz(df)
-    shap_vals = shap.TreeExplainer(modelo.booster).shap_values(matriz)
+    x = matriz(df)
+    shap_vals = shap.TreeExplainer(modelo.booster).shap_values(x)
     filas = []
-    for valores, impactos in zip(matriz, np.asarray(shap_vals)):
+    for valores, impactos in zip(x, np.asarray(shap_vals)):
         fila = []
         for j in np.argsort(-np.abs(impactos), kind="stable"):
             nulo = bool(np.isnan(valores[j]))
@@ -67,6 +68,10 @@ def explicar(modelo: ModeloChurn, df: pl.DataFrame, top: int = 3) -> list[list[d
 
 
 def factores(fila: list[dict], top: int = 3) -> list[str]:
-    """Textos de las `top` variables que más aumentan el riesgo."""
-    textos = [e["explicacion"] for e in fila if e["direccion"] == AUMENTA][:top]
+    """Textos de las `top` variables accionables que más aumentan el riesgo."""
+    textos = [
+        e["explicacion"]
+        for e in fila
+        if e["direccion"] == AUMENTA and e["feature"] not in NO_ACCIONABLES
+    ][:top]
     return textos or [SIN_FACTORES]
