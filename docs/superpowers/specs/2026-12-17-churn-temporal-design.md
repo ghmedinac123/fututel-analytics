@@ -126,7 +126,7 @@ El usuario quiere lo más importante: **un dataset confiable, depurado de los da
 
 ## No-metas
 
-- Variables de señal ONU (29,5 M filas). Quedan para una fase posterior, como un extractor más que se enchufa a la misma interfaz.
+- Variables de señal ONU: documentadas para una sesión futura en `2026-12-17-churn-onu-pendiente.md` (historial de solo 90 días; no hay fotos entrenables todavía).
 - Cambiar el score de pagos (proyecto 1).
 - Métricas de observabilidad del sistema (proyecto 3).
 - Programar el cron en el host. Se entrega el comando y se instala solo si el usuario lo aprueba al desplegar.
