@@ -7,7 +7,7 @@ calculadas.
 ## Jobs
 
 - `puntuar`: puntúa la base actual con el modelo promovido y escribe las predicciones.
-- `entrenar`: entrena el modelo, lo compara con la línea base y lo promueve solo si pasa la puerta. Tras promover, puntúa automáticamente.
+- `entrenar`: entrena el modelo, lo compara con la línea base y lo promueve solo si pasa la puerta. Si el modelo se promueve, `entrenar` puntúa automáticamente.
 
 Opciones: `--todos`, `--optuna N`, `--archivar-legado`, `--models-dir PATH`.
 
@@ -23,8 +23,8 @@ la raíz del repo y añade la salida a `logs/churn_job.log`. Conserva el código
 salida del job. La BD de MikroWisp se usa solo en lectura.
 
 La imagen es la misma de `api` (`futuisp-analytics-api:local`, construida por el
-servicio `api`); `churn-job` no tiene build propio. Construye la imagen antes de
-lanzar el job.
+servicio `api`); `churn-job` no tiene build propio. La imagen debe construirse
+con `docker compose build api` antes del primer job.
 
 ## Límites
 
@@ -45,8 +45,20 @@ El job fija `OMP_NUM_THREADS`, `POLARS_MAX_THREADS`, `OPENBLAS_NUM_THREADS` y
 
 ## Leer metadata y predicciones
 
-Los artefactos están en `models/` (volumen `./models:/app/models`). Consulta la
-metadata del modelo activo en `GET /ml/model/info` y las predicciones en
-`POST /ml/predict/churn/batch`; los archivos subyacentes (metadata y
-predicciones) se encuentran en el directorio de modelos. Las ejecuciones
-quedan en `logs/churn_job.log`.
+Endpoints (prefijo `/api/v1`):
+
+- `GET /api/v1/ml/model/info`: modelo en uso.
+- `GET /api/v1/ml/model/list`: versiones entrenadas.
+- `GET /api/v1/ml/predict/churn/batch`: predicciones de todos los clientes.
+- `GET /api/v1/ml/predict/churn/{usuario_id}`: predicción de un cliente.
+- `POST /api/v1/ml/train/churn`: responde 410 (el entrenamiento ya no se hace por la API).
+
+Artefactos en disco (volumen `./models:/app/models`):
+
+- `models/churn/metadata.json`: lista de versiones con `metricas`, `baseline`, `regla_vieja`, `calidad`, `depuracion`, `filas_por_tramo`, `promovido` y `motivo`.
+- `models/churn/ACTUAL`: versión en uso.
+- `models/churn/<version>/modelo.joblib` y `dataset.parquet`.
+- `models/churn/predicciones/<fecha>.parquet` y `models/churn/predicciones/ULTIMA` (puntero a la última puntuación).
+- `models/legacy/`: modelo viejo archivado con `--archivar-legado`.
+
+Las ejecuciones quedan en `logs/churn_job.log`.
