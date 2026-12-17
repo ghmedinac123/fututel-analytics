@@ -134,3 +134,25 @@ def test_validar_foto_sin_positivos():
     ds = _dataset({date(2024, 1, 1): (50_000, 2_000), date(2024, 2, 1): (50_000, 0)})
     with pytest.raises(DatasetInvalido, match="2024-02-01"):
         validar(ds)
+
+
+def test_validar_tasa_baja():
+    with pytest.raises(DatasetInvalido, match="tasa"):
+        validar(_dataset({date(2024, 1, 1): (59_900, 100)}))
+
+
+def test_validar_dataset_vacio_lanza_dataset_invalido():
+    vacio = pl.DataFrame(schema={"T": pl.Date, "y": pl.Int8})
+    with pytest.raises(DatasetInvalido):
+        validar(vacio, min_filas=0)
+
+
+def test_retirado_con_solo_facturas_post_retiro_queda_sin_facturas_y_excluido():
+    h = _hechos(
+        [{"id": 1, "estado": "RETIRADO", "fr": date(2024, 3, 1)}],
+        [(1, date(2024, 6, 1))],
+    )
+    depurado, cuenta = depurar(h)
+    assert cuenta["facturas_post_retiro"] == 1
+    assert cuenta["retirados_sin_facturas"] == 1
+    assert depurado.clientes.height == 0

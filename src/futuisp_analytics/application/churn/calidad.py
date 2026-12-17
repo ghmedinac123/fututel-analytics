@@ -24,9 +24,9 @@ def _excluir_clientes(hechos: HechosChurn, ids: pl.Series) -> HechosChurn:
     """Quita clientes y, con ellos, sus facturas y tickets (sin huérfanos)."""
     return replace(
         hechos,
-        clientes=hechos.clientes.filter(~pl.col("id").is_in(ids)),
-        facturas=hechos.facturas.filter(~pl.col("idcliente").is_in(ids)),
-        soporte=hechos.soporte.filter(~pl.col("idcliente").is_in(ids)),
+        clientes=hechos.clientes.filter(~pl.col("id").is_in(ids.implode())),
+        facturas=hechos.facturas.filter(~pl.col("idcliente").is_in(ids.implode())),
+        soporte=hechos.soporte.filter(~pl.col("idcliente").is_in(ids.implode())),
     )
 
 
@@ -61,7 +61,7 @@ def depurar(hechos: HechosChurn) -> tuple[HechosChurn, dict[str, int]]:
 
     con_facturas = actual.facturas["idcliente"].unique()
     ids_sin_fact = actual.clientes.filter(
-        retirado & ~pl.col("id").is_in(con_facturas)
+        retirado & ~pl.col("id").is_in(con_facturas.implode())
     )["id"]
     actual = _excluir_clientes(actual, ids_sin_fact)
 
@@ -90,11 +90,11 @@ def validar(
     por_foto = dataset.group_by("T").agg(pl.col("y").sum().alias("n")).sort("T")
     positivos_por_foto = {t.isoformat(): int(n) for t, n in por_foto.iter_rows()}
     positivos = sum(positivos_por_foto.values())
-    tasa = positivos / filas
+    tasa = positivos / filas if filas else 0.0
 
     if not tasa_min <= tasa <= tasa_max:
         raise DatasetInvalido(
-            f"La tasa de positivos fuera de rango: {tasa:.4f} "
+            f"La tasa de positivos está fuera de rango: {tasa:.4f} "
             f"(esperado entre {tasa_min} y {tasa_max})"
         )
     vacias = [t for t, n in positivos_por_foto.items() if n == 0]
