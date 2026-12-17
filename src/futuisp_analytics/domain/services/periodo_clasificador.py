@@ -1,6 +1,7 @@
 """Servicio de dominio para clasificación de períodos de pago."""
 from datetime import date, datetime
 
+from futuisp_analytics.domain.services.reglas_pago import corte_efectivo, periodo_por_dias
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
 
 
@@ -20,7 +21,7 @@ class PeriodoClasificador:
         estado_factura: str,
         fecha_pago: date | datetime | None,
         fecha_emision: date,
-        dia_corte: int,
+        dia_corte: int | None,
         hoy: date | None = None,
     ) -> PeriodoPago:
         """
@@ -41,7 +42,7 @@ class PeriodoClasificador:
         if fecha_pago is None:
             hoy = hoy or date.today()
             if (
-                (hoy - fecha_emision).days <= dia_corte
+                (hoy - fecha_emision).days <= corte_efectivo(dia_corte)
                 and (estado_factura or "").strip().lower() != "pagado"
             ):
                 return PeriodoPago.EN_PLAZO
@@ -56,13 +57,4 @@ class PeriodoClasificador:
         # Calcular días transcurridos desde emisión
         dias_transcurridos = (fecha_pago - fecha_emision).days
         
-        # Aplicar reglas de clasificación
-        if dias_transcurridos <= 10:  # incluye pagos adelantados (< 0)
-            return PeriodoPago.OPTIMO
-        elif 11 <= dias_transcurridos <= dia_corte:
-            return PeriodoPago.ACEPTABLE
-        elif dia_corte < dias_transcurridos <= 30:
-            return PeriodoPago.CRITICO
-        else:
-            # Después del día 30 = mora crítica = PENDIENTE
-            return PeriodoPago.PENDIENTE
+        return periodo_por_dias(dias_transcurridos, dia_corte)
