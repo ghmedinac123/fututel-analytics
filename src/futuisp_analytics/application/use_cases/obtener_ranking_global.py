@@ -2,6 +2,7 @@
 """Caso de uso: Obtener ranking global de usuarios con paginación."""
 from datetime import date
 from typing import Dict, Any
+from sqlalchemy.ext.asyncio import AsyncSession
 import polars as pl
 from futuisp_analytics.application.ports.ranking_repository import RankingRepository
 from futuisp_analytics.application.services.scoring_polars import agregar_score
@@ -19,7 +20,7 @@ _COLUMNAS_SALIDA = [
 class ObtenerRankingGlobal:
     """Obtiene ranking global de usuarios con filtros y paginación."""
     
-    def __init__(self, session, repo: RankingRepository | None = None):
+    def __init__(self, session: AsyncSession, repo: RankingRepository | None = None):
         self.session = session
         self.settings = get_settings()
         self.repo = repo or RankingRepositoryImpl(session)
