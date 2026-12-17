@@ -2,19 +2,27 @@
 """Caso de uso: Obtener ranking global de usuarios con paginación."""
 from datetime import date
 from typing import Dict, Any
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 import polars as pl
-from futuisp_analytics.domain.services.score_calculator import ScoreCalculator
-from futuisp_analytics.infrastructure.config.settings import get_settings  # ✅ NUEVO IMPORT
-from futuisp_analytics.infrastructure.database.queries.ranking import construir_query_ranking
+from futuisp_analytics.application.ports.ranking_repository import RankingRepository
+from futuisp_analytics.application.services.scoring_polars import agregar_score
+from futuisp_analytics.infrastructure.config.settings import get_settings
+from futuisp_analytics.infrastructure.database.repositories.ranking_repository_impl import (
+    RankingRepositoryImpl,
+)
+
+_COLUMNAS_SALIDA = [
+    "usuario_id", "nombre", "cedula", "telefono", "correo", "direccion", "estado",
+    "score", "nivel_riesgo", "total_facturas", "facturas_puntuales",
+    "facturas_morosas", "dias_mora_promedio",
+]
 
 class ObtenerRankingGlobal:
     """Obtiene ranking global de usuarios con filtros y paginación."""
     
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session, repo: RankingRepository | None = None):
         self.session = session
-        self.settings = get_settings()  # ✅ NUEVO: Cargar config
+        self.settings = get_settings()
+        self.repo = repo or RankingRepositoryImpl(session)
     
     # ✅ CORRECCIÓN: Estos métodos van al nivel de la CLASE, no dentro de __init__
     async def execute(
@@ -43,11 +51,8 @@ class ObtenerRankingGlobal:
             por_pagina = min(100, max(1, por_pagina))
         
         # ✅ Obtener contadores de facturas por categoría
-        df_usuarios = await self._obtener_contadores_facturas(
-            buscar=buscar,
-            fecha_inicio=fecha_inicio,
-            fecha_fin=fecha_fin,
-            solo_estandar=solo_estandar,
+        df_usuarios = await self.repo.obtener_contadores(
+            buscar, solo_estandar, self.settings.score_umbral_minimo_facturas
         )
         
         filtros = {
@@ -70,7 +75,9 @@ class ObtenerRankingGlobal:
             }
         
         # ✅ CALCULAR SCORES CON DOMAIN SERVICE
-        df_usuarios = self._calcular_scores_polars(df_usuarios)
+        df_usuarios = agregar_score(
+            df_usuarios, self.settings.score_umbral_minimo_facturas
+        ).select(_COLUMNAS_SALIDA)
         
         # Filtrar por nivel de riesgo
         if nivel_riesgo:
@@ -101,100 +108,3 @@ class ObtenerRankingGlobal:
             "filtros": filtros,
             "usuarios": usuarios_list,
         }
-    
-    async def _obtener_contadores_facturas(
-        self,
-        buscar: str | None,
-        fecha_inicio: date | None,  # ⚠️ MANTENER PARÁMETRO (no se usa, pero mantener firma)
-        fecha_fin: date | None,      # ⚠️ MANTENER PARÁMETRO (no se usa, pero mantener firma)
-        solo_estandar: bool = True,
-    ) -> pl.DataFrame:
-        """
-        ✅ CORREGIDO: Cuenta TODAS las facturas históricas sin filtro de fecha.
-        El score se calcula sobre el historial completo del usuario.
-        """
-        
-        sql, params = construir_query_ranking(buscar, solo_estandar)
-        query = text(sql)
-        params["umbral"] = self.settings.score_umbral_minimo_facturas
-
-        result = await self.session.execute(query, params)
-        rows = result.fetchall()
-        columns = result.keys()
-        
-        if not rows:
-            return pl.DataFrame()
-        
-        # Polars procesa 300k+ registros eficientemente
-        df = pl.DataFrame(
-            {col: [row[i] for row in rows] for i, col in enumerate(columns)}
-        )
-        
-        df = df.with_columns([
-            pl.col("cedula").fill_null("Sin cédula"),
-            pl.when(pl.col("movil").is_not_null() & (pl.col("movil") != ""))
-            .then(pl.col("movil"))
-            .when(pl.col("telefono").is_not_null() & (pl.col("telefono") != ""))
-            .then(pl.col("telefono"))
-            .otherwise(pl.lit("Sin teléfono"))
-            .alias("telefono"),
-            pl.col("correo").fill_null("Sin correo"),
-            pl.col("direccion").fill_null("Sin dirección"),
-            pl.col("dias_mora_promedio").fill_null(0).round(1),
-        ])
-        
-        return df
-    
-    def _calcular_scores_polars(self, df: pl.DataFrame) -> pl.DataFrame:
-        """
-        ✅ Aplica la fórmula de scoring usando Domain Service.
-        """
-        
-        # Convertir a lista para procesar
-        rows = df.to_dicts()
-        
-        # Calcular scores
-        for row in rows:
-            row["score"] = ScoreCalculator.calcular_score(
-                total_facturas=row["total_facturas"],
-                facturas_optimas=row["facturas_optimas"],
-                facturas_aceptables=row["facturas_aceptables"],
-                facturas_criticas=row["facturas_criticas"],
-                facturas_pendientes=row["facturas_pendientes"],
-            )
-            row["nivel_riesgo"] = ScoreCalculator.calcular_nivel_riesgo(
-                row["score"],
-                row["total_facturas"],
-                self.settings.score_umbral_minimo_facturas  # ✅ AGREGAR ESTOS DOS PARÁMETROS
-            )
-            
-            # ✅ MANTENER COMPATIBILIDAD CON CAMPOS ORIGINALES
-            row["facturas_puntuales"] = row["facturas_optimas"]  # Día 1-10
-            row["facturas_morosas"] = (
-                row["facturas_aceptables"] + 
-                row["facturas_criticas"] + 
-                row["facturas_pendientes"]
-            )  # Todo lo que NO es puntual
-        
-        # Recrear DataFrame
-        df_result = pl.DataFrame(rows)
-        
-        # ✅ SELECCIONAR COLUMNAS ORIGINALES (NO CAMBIAR SALIDA)
-        df_result = df_result.select([
-            "usuario_id",
-            "nombre",
-            "cedula",
-            "telefono",
-            "correo",
-            "direccion",
-            "estado",
-            "score",
-            "nivel_riesgo",
-            "total_facturas",
-            "facturas_puntuales",   # ✅ CAMPO ORIGINAL
-            "facturas_morosas",      # ✅ CAMPO ORIGINAL
-            "dias_mora_promedio",
-        ])
-        
-        return df_result
-        

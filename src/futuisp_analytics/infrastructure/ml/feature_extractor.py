@@ -10,6 +10,7 @@ from sqlalchemy import text
 from futuisp_analytics.infrastructure.config.settings import get_settings
 from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import filtro_estandar_sql 
 from futuisp_analytics.infrastructure.config.logging import logger
+from futuisp_analytics.infrastructure.database.dataframe import resultado_a_dataframe
 
 
 class ChurnFeatureExtractor:
@@ -34,14 +35,9 @@ class ChurnFeatureExtractor:
         query = self._build_training_query(meses_historicos, min_facturas, solo_estandar)
         
         result = await self.session.execute(text(query))
-        rows = result.fetchall()
-        columns = result.keys()
+        df = resultado_a_dataframe(result)
         
-        logger.info(f"Registros extraídos: {len(rows)}")
-        
-        df = pl.DataFrame(
-            {col: [row[i] for row in rows] for i, col in enumerate(columns)}
-        )
+        logger.info(f"Registros extraídos: {df.height}")
         
         df = self._process_features(df)
         
@@ -54,14 +50,13 @@ class ChurnFeatureExtractor:
         query = self._build_user_query(usuario_id)
         
         result = await self.session.execute(text(query))
-        rows = result.fetchall()
+        df = resultado_a_dataframe(result)
         
-        if not rows:
+        if df.height == 0:
             logger.warning(f"Usuario {usuario_id} no encontrado")
             return None
         
-        columns = result.keys()
-        df = pl.DataFrame({col: [rows[0][i]] for i, col in enumerate(columns)})
+        df = df.head(1)
         df = self._process_features(df)
         
         return df
@@ -75,12 +70,10 @@ class ChurnFeatureExtractor:
         query = self._build_active_users_query(solo_estandar)
         
         result = await self.session.execute(text(query))
-        rows = result.fetchall()
-        columns = result.keys()
+        df = resultado_a_dataframe(result)
         
-        logger.info(f"Usuarios ACTIVOS encontrados: {len(rows)}")
+        logger.info(f"Usuarios ACTIVOS encontrados: {df.height}")
         
-        df = pl.DataFrame({col: [row[i] for row in rows] for i, col in enumerate(columns)})
         df = self._process_features(df)
         
         return df
