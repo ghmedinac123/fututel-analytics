@@ -18,8 +18,14 @@ _NIVELES = ("CRITICO", "ALTO", "MEDIO", "BAJO")
 _locks: dict[str, asyncio.Lock] = {}
 
 
+def _normalizar(buscar: str | None) -> str | None:
+    return (buscar or "").strip() or None
+
+
 def clave_snapshot(buscar: str | None, solo_estandar: bool) -> str:
-    return f"ranking:snapshot:{buscar or 'all'}:std{1 if solo_estandar else 0}"
+    buscar = _normalizar(buscar)
+    parte = buscar.lower() if buscar else "all"
+    return f"ranking:snapshot:{parte}:std{1 if solo_estandar else 0}"
 
 
 class ObtenerRankingGlobal:
@@ -32,30 +38,37 @@ class ObtenerRankingGlobal:
 
     async def snapshot(self, buscar: str | None, solo_estandar: bool) -> list[dict]:
         """Usuarios con score, ordenados de peor a mejor (score asc, id asc)."""
+        buscar = _normalizar(buscar)
         key = clave_snapshot(buscar, solo_estandar)
         cached = await self.cache.get(key)
         if cached is not None:
             return cached
+        if buscar is not None:
+            # Consulta filtrada y barata: sin lock (mantiene _locks acotado).
+            return await self._calcular(key, buscar, solo_estandar)
 
         lock = _locks.setdefault(key, asyncio.Lock())
         async with lock:
             cached = await self.cache.get(key)
             if cached is not None:
                 return cached
-            df = await self.repo.obtener_contadores(
-                buscar, solo_estandar, self.umbral_minimo
+            return await self._calcular(key, None, solo_estandar)
+
+    async def _calcular(
+        self, key: str, buscar: str | None, solo_estandar: bool
+    ) -> list[dict]:
+        df = await self.repo.obtener_contadores(buscar, solo_estandar, self.umbral_minimo)
+        if df.height == 0:
+            filas: list[dict] = []
+        else:
+            filas = (
+                agregar_score(df, self.umbral_minimo)
+                .select(_COLUMNAS_SALIDA)
+                .sort(["score", "usuario_id"])
+                .to_dicts()
             )
-            if df.height == 0:
-                filas: list[dict] = []
-            else:
-                filas = (
-                    agregar_score(df, self.umbral_minimo)
-                    .select(_COLUMNAS_SALIDA)
-                    .sort(["score", "usuario_id"])
-                    .to_dicts()
-                )
-            await self.cache.set(key, filas, ttl=_TTL_SNAPSHOT)
-            return filas
+        await self.cache.set(key, filas, ttl=_TTL_SNAPSHOT)
+        return filas
 
     async def execute(
         self,
@@ -68,6 +81,7 @@ class ObtenerRankingGlobal:
     ) -> Dict[str, Any]:
         pagina = max(1, pagina)
         por_pagina = min(_MAX_POR_PAGINA, max(1, por_pagina))
+        buscar = _normalizar(buscar)
         filas = await self.snapshot(buscar, solo_estandar)
 
         if nivel_riesgo:

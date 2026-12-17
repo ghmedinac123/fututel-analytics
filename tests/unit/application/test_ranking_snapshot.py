@@ -173,3 +173,29 @@ async def test_estadisticas_claves():
     }
     assert s["total_usuarios"] == 5
     assert s["facturas_totales"] == 30
+
+
+@pytest.mark.asyncio
+async def test_buscar_normalizado():
+    assert clave_snapshot("  juan ", True) == clave_snapshot("JUAN", True) == clave_snapshot("juan", True)
+    assert clave_snapshot("   ", True) == "ranking:snapshot:all:std1"
+    caso, repo = _caso(FILAS)
+    res = await caso.execute(buscar="   ")
+    assert res["filtros"]["buscar"] is None
+    await caso.execute(buscar="  Juan ")
+    await caso.execute(buscar="JUAN")
+    assert repo.llamadas == 2  # all + juan
+    res = await caso.execute(buscar="  Juan ")
+    assert res["filtros"]["buscar"] == "Juan"
+
+
+@pytest.mark.asyncio
+async def test_locks_acotados():
+    from futuisp_analytics.application.use_cases import obtener_ranking_global as m
+
+    caso, _ = _caso(FILAS)
+    for q in ("a", "b", "c", "d"):
+        await caso.snapshot(q, True)
+    assert not [k for k in m._locks if ":a:" in k or ":b:" in k or ":c:" in k or ":d:" in k]
+    await caso.snapshot(None, True)
+    assert set(m._locks) <= {"ranking:snapshot:all:std1", "ranking:snapshot:all:std0"}
