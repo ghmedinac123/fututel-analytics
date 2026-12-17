@@ -94,10 +94,10 @@ def test_puerta_lift_peor_no_promueve():
 
 def test_puerta_frontera_tolerancia_p100():
     assert TOLERANCIA_P100 == 0.01
-    base = _m(100, 0.2, 0.30)
-    ok, _ = decidir_promocion(_m(100, 0.3, 0.30 - 0.01), base)
+    base = _m(100, 0.2, 0.13)
+    ok, _ = decidir_promocion(_m(100, 0.3, 0.12), base)
     assert ok
-    ok, motivo = decidir_promocion(_m(100, 0.3, 0.30 - 0.0101), base)
+    ok, motivo = decidir_promocion(_m(100, 0.3, 0.1199), base)
     assert not ok and "@100" in motivo
 
 
@@ -154,3 +154,18 @@ def test_puerta_igualdad_exacta_promueve():
 def test_puerta_motivo_precision_at_100():
     ok, motivo = decidir_promocion(_m(100, 0.3, 0.2), _m(100, 0.2, 0.3))
     assert not ok and "@100" in motivo
+
+
+def test_puerta_robusta_a_flotantes():
+    media = 0.11499999999999999  # 46/400 por aritmética flotante; mínimo 0.125 - 0.01
+    base = _m(100, 0.2, 0.125)
+    ok, _ = decidir_promocion(_m(100, 0.3, media), base)
+    assert ok
+    ok, _ = decidir_promocion(_m(100, 0.3, 0.1149), base)
+    assert not ok
+
+
+def test_puerta_barrido_un_cliente_menos_siempre_promueve():
+    for j in range(1, 101):
+        ok, motivo = decidir_promocion(_m(100, 0.3, (j - 1) / 100), _m(100, 0.2, j / 100))
+        assert ok, (j, motivo)

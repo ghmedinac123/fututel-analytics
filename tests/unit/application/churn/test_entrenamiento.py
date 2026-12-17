@@ -1,13 +1,12 @@
 import joblib
 import numpy as np
-
-from futuisp_analytics.application.churn.evaluacion import TOLERANCIA_P100
 import polars as pl
 import pytest
 
 from futuisp_analytics.application.churn.calidad import DatasetInvalido
-from futuisp_analytics.application.churn.variables import VARIABLES
 from futuisp_analytics.application.churn.entrenamiento import entrenar, particionar
+from futuisp_analytics.application.churn.evaluacion import TOLERANCIA_P100
+from futuisp_analytics.application.churn.variables import VARIABLES
 
 
 def test_particion_exacta(dataset_sintetico):

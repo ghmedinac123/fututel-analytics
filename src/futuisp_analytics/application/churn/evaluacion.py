@@ -13,6 +13,7 @@ from sklearn.metrics import (
 KS: tuple[int, ...] = (50, 100, 200)
 MIN_POSITIVOS = 60
 TOLERANCIA_P100 = 0.01  # 1 cliente por cada 100 en el top 100
+_EPS = 1e-9  # holgura para comparar flotantes
 
 RECOMENDACIONES: dict[str, str] = {
     "CRÍTICO": "🔴 CONTACTAR INMEDIATAMENTE - Riesgo extremo de pérdida",
@@ -151,19 +152,19 @@ def decidir_promocion(
     """
     if m_modelo["positivos"] < min_positivos:
         return False, f"Pocos positivos de prueba ({m_modelo['positivos']} < {min_positivos})"
-    if m_modelo["pr_auc"] < m_baseline["pr_auc"]:
+    if m_modelo["pr_auc"] < m_baseline["pr_auc"] - _EPS:
         return False, (
             f"PR-AUC del modelo ({m_modelo['pr_auc']:.3f}) menor que la línea base "
             f"({m_baseline['pr_auc']:.3f})"
         )
-    if m_modelo["lift_decil"] < m_baseline["lift_decil"]:
+    if m_modelo["lift_decil"] < m_baseline["lift_decil"] - _EPS:
         return False, (
             f"Lift del decil del modelo ({m_modelo['lift_decil']:.2f}) menor que la "
             f"línea base ({m_baseline['lift_decil']:.2f})"
         )
     p_mod = m_modelo["precision_at_k"]["100"]
     p_min = m_baseline["precision_at_k"]["100"] - TOLERANCIA_P100
-    if p_mod < p_min:
+    if p_mod < p_min - _EPS:
         return False, (
             f"Precisión@100 del modelo ({p_mod:.3f}) menor que la mínima admitida "
             f"({p_min:.3f} = línea base menos {TOLERANCIA_P100:.2f})"
