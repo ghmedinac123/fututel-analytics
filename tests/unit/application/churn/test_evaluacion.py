@@ -1,0 +1,104 @@
+from datetime import date
+
+import numpy as np
+import polars as pl
+import pytest
+
+from futuisp_analytics.application.churn.evaluacion import (
+    RECOMENDACIONES,
+    decidir_promocion,
+    lift_decil,
+    metricas,
+    nivel,
+    precision_at_k,
+    puntaje_baseline,
+    puntaje_regla_vieja,
+    umbrales_nivel,
+)
+
+T1, T2 = date(2026, 1, 1), date(2026, 2, 1)
+
+
+def _df():
+    return pl.DataFrame(
+        {
+            "T": [T1] * 4 + [T2] * 4,
+            "y": [1, 0, 1, 0, 0, 1, 0, 0],
+            "facturas_vencidas": [3.0, 0.0, 1.0, None, 0.0, 4.0, 1.0, 0.0],
+            "dias_sin_pago": [90.0, 5.0, 10.0, None, 1.0, 70.0, 2.0, 3.0],
+        }
+    ).with_columns(pl.col("y").cast(pl.Int8))
+
+
+def test_baseline_y_regla_vieja_con_nulos():
+    df = _df()
+    assert puntaje_baseline(df).tolist() == [3090, 5, 1010, 0, 1, 4070, 1002, 3]
+    regla = puntaje_regla_vieja(df)
+    assert regla[0] == 1_000_000 + 3090
+    assert regla[2] == 1010 and regla[3] == 0
+    assert regla[5] == 1_000_000 + 4070
+
+
+def test_precision_at_k_media_por_foto():
+    df = _df()
+    p = np.array([0.9, 0.1, 0.8, 0.2, 0.1, 0.9, 0.2, 0.3])
+    assert precision_at_k(df, p, 2) == pytest.approx((1.0 + 0.5) / 2)
+    # k mayor que la foto: se usan todas las filas (2/4 y 1/4)
+    assert precision_at_k(df, p, 100) == pytest.approx((0.5 + 0.25) / 2)
+
+
+def test_lift_decil():
+    df = pl.DataFrame(
+        {"T": [T1] * 10, "y": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+    ).with_columns(pl.col("y").cast(pl.Int8))
+    p = np.arange(10, 0, -1, dtype=float)
+    assert lift_decil(df, p) == pytest.approx(1.0 / 0.1)
+
+
+def test_niveles_fronteras_exactas():
+    u = umbrales_nivel(0.125)  # potencia de 2: las fronteras son exactas en binario
+    assert u == {"CRÍTICO": 0.625, "ALTO": 0.375, "MEDIO": 0.1875}
+    assert nivel(0.625, u) == "CRÍTICO"
+    assert nivel(0.624, u) == "ALTO"
+    assert nivel(0.375, u) == "ALTO"
+    assert nivel(0.374, u) == "MEDIO"
+    assert nivel(0.1875, u) == "MEDIO"
+    assert nivel(0.187, u) == "BAJO"
+    assert set(RECOMENDACIONES) == {"CRÍTICO", "ALTO", "MEDIO", "BAJO"}
+
+
+def _m(pos, pr, p100):
+    return {"positivos": pos, "pr_auc": pr, "precision_at_k": {"100": p100}}
+
+
+def test_puerta_tres_casos():
+    base = _m(100, 0.2, 0.3)
+    ok, motivo = decidir_promocion(_m(100, 0.3, 0.4), base)
+    assert ok and motivo
+    ok, motivo = decidir_promocion(_m(100, 0.1, 0.4), base)
+    assert not ok and "PR-AUC" in motivo
+    ok, motivo = decidir_promocion(_m(59, 0.3, 0.4), base)
+    assert not ok and "positivos" in motivo
+    ok, _ = decidir_promocion(_m(100, 0.3, 0.2), base)
+    assert not ok
+
+
+def test_metricas_heredadas_y_tipos():
+    df = _df()
+    p = np.array([0.9, 0.1, 0.8, 0.2, 0.1, 0.9, 0.2, 0.3])
+    m = metricas(df, p, 0.5)
+    for k in ("pr_auc", "roc_auc", "brier", "lift_decil", "test_accuracy",
+              "test_precision", "test_recall", "test_f1", "test_roc_auc", "cv_roc_auc"):
+        assert type(m[k]) is float
+    assert m["positivos"] == 3 and type(m["positivos"]) is int
+    assert set(m["precision_at_k"]) == {"50", "100", "200"}
+    assert m["test_roc_auc"] == m["roc_auc"]
+    assert m["test_accuracy"] == pytest.approx(1.0)
+    assert m["cv_roc_auc"] == pytest.approx(1.0)
+
+
+def test_metricas_sin_positivos_no_avisa_ni_rompe():
+    df = _df().with_columns(y=pl.lit(0).cast(pl.Int8))
+    m = metricas(df, np.linspace(0, 1, 8), 0.5)
+    assert np.isnan(m["roc_auc"]) and np.isnan(m["cv_roc_auc"])
+    assert m["test_precision"] == 0.0
