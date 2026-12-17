@@ -62,3 +62,11 @@ def dataset_sintetico() -> pl.DataFrame:
 def dataset_sintetico_2vars() -> pl.DataFrame:
     """Igual, pero y depende solo de facturas_vencidas y dias_sin_pago (la línea base basta)."""
     return _generar(0.0)
+
+
+@pytest.fixture(scope="module")
+def modelo_entrenado():
+    """ResultadoEntrenamientoChurn entrenado una vez por módulo con el dataset sintético."""
+    from futuisp_analytics.application.churn.entrenamiento import entrenar
+
+    return entrenar(_generar(0.9))
