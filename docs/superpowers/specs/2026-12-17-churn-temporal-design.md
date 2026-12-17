@@ -185,7 +185,7 @@ El usuario quiere lo más importante: **un dataset confiable, depurado de los da
      - `churn_rate` = % de positivos.
    - Se añaden campos opcionales nuevos: `pr_auc`, `precision_at_k`, `lift_decil`, `brier`, `baseline`, `promovido`, `umbrales_nivel` y `calidad`.
 4. **Probabilidad y umbral del batch.** `probabilidad_retiro` = probabilidad calibrada × 100.
-   - En `/predict/churn/batch`, `riesgo_minimo` deja de tener valor por defecto fijo. Si no se envía, se usa el umbral del nivel ALTO guardado en metadata.
+   - En `/predict/churn/batch`, `riesgo_minimo` deja de tener valor por defecto fijo. Si no se envía, se usa el umbral del nivel **MEDIO** guardado en metadata. Con datos reales, ALTO dejaba 1 cliente y MEDIO deja unos 300.
    - Si se envía, se respeta.
    - La respuesta mantiene `riesgo_minimo` con el valor aplicado.
 5. **Primer despliegue y transición.** Con la imagen nueva se ejecutan `entrenar` y luego `puntuar` **antes** de reiniciar la API.
@@ -204,9 +204,15 @@ El usuario quiere lo más importante: **un dataset confiable, depurado de los da
    - Las fotos ordenadas se reparten así: entrenamiento (las más antiguas), calibración (las 3 siguientes), un hueco de 2, y prueba (las últimas 4).
    - La puerta se aplica sobre la **media en las 4 fotos de prueba**. El modelo pasa si `pr_auc ≥ baseline.pr_auc` y `precision@100 ≥ baseline.precision@100`.
    - Para promover se exige un número mínimo de positivos en prueba: ≥ 60. Si no se alcanza, el modelo no se promueve y se reporta.
-   - El modelo final para producción se reentrena con entrenamiento + calibración y se calibra con el mismo tramo de calibración. Así el tramo de prueba nunca se usa para ajustar.
+   - *(Revisado tras la revisión final.)* El modelo de producción es **exactamente el evaluado**: se entrena con el tramo de entrenamiento y se calibra con el de calibración, sin reentrenar. Así lo que se publica es lo que pasó la puerta. El reentreno mensual va incorporando las fotos recientes.
 9. **Parquet sin dependencias nuevas.** Polars escribe y lee parquet de forma nativa; `pyarrow` no está en la imagen y no hace falta.
    - El job usa la misma imagen y el mismo usuario (uid 1000), que ya es dueño de `models/`.
+
+## Ajustes tras la revisión final
+
+- **Foto de predicción.** El entrenamiento usa fotos del día 1 de cada mes, así que la predicción también usa `T` = día 1 del mes en curso. A mitad de mes la factura del ciclo actual aparece "vencida" para muchos clientes normales: 8,4 % el día 17 frente a 1 % el día 1, una distribución que el modelo nunca vio. Por eso el cron recomendado es mensual. *Mejora futura:* fotos quincenales (día 1 y día 16) para refrescar la lista a mitad de mes.
+- **Margen de etiqueta.** Solo se usan fotos con `T + 60 + 15 días ≤ hoy`, porque los retiros pueden registrarse días después.
+- **Facturas anuladas.** El extractor excluye las facturas anuladas usando su estado actual. Solo 37 de 3.397 retirados (1,1 %) tienen una factura anulada antes del retiro: la fuga es despreciable y queda documentada.
 
 ## Decisión del usuario sobre la puerta (2026-12-17)
 
