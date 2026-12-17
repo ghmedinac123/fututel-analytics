@@ -109,3 +109,13 @@ def test_fallo_de_escritura_limpia_tmp(tmp_path):
     with pytest.raises(OSError):
         _escribir_atomico(tmp_path / "x.json", falla)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_metadata_sin_cargar_modelo(tmp_path, modelo_entrenado, dataset_sintetico):
+    almacen = AlmacenChurn(tmp_path)
+    assert almacen.metadata_actual() is None and almacen.metadata_de("churn_a") is None
+    _guardar(almacen, _resultado(modelo_entrenado.modelo, True), dataset_sintetico, "churn_a")
+    _guardar(almacen, _resultado(modelo_entrenado.modelo, False), dataset_sintetico, "churn_b")
+    assert almacen.metadata_actual()["version"] == "churn_a"
+    assert almacen.metadata_de("churn_b")["promovido"] is False
+    assert almacen.metadata_de("otra") is None

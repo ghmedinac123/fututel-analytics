@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 # Caché en proceso: ruta de ULTIMA -> (mtime_ns, (predicciones, info)).
 _CACHE_PREDICCIONES: dict[str, tuple[int, tuple[pl.DataFrame, dict]]] = {}
+# Caché en proceso: ruta de metadata.json -> (mtime_ns, lista de metadata).
+_CACHE_METADATA: dict[str, tuple[int, list[dict]]] = {}
 
 
 def _json_default(valor: Any) -> Any:
@@ -122,11 +124,32 @@ class AlmacenChurn:
         return joblib.load(self._raiz / version / "modelo.joblib"), meta
 
     def listar(self) -> list[dict]:
-        """Metadata de todas las versiones, de la más antigua a la más reciente."""
+        """Metadata de todas las versiones, de la más antigua a la más reciente.
+
+        Se cachea en proceso por mtime de metadata.json; no modificar el resultado.
+        """
         ruta = self._raiz / "metadata.json"
         if not ruta.exists():
             return []
-        return json.loads(ruta.read_text(encoding="utf-8"))
+        mtime = ruta.stat().st_mtime_ns
+        clave = str(ruta.resolve())
+        en_cache = _CACHE_METADATA.get(clave)
+        if en_cache and en_cache[0] == mtime:
+            return en_cache[1]
+        lista = json.loads(ruta.read_text(encoding="utf-8"))
+        _CACHE_METADATA[clave] = (mtime, lista)
+        return lista
+
+    def metadata_de(self, version: str) -> dict | None:
+        """Metadata de una versión sin cargar el modelo, o None si no existe."""
+        return next((m for m in self.listar() if m["version"] == version), None)
+
+    def metadata_actual(self) -> dict | None:
+        """Metadata de la versión vigente sin cargar el modelo, o None si no hay ninguna."""
+        ruta = self._raiz / "ACTUAL"
+        if not ruta.exists():
+            return None
+        return self.metadata_de(ruta.read_text(encoding="utf-8").strip())
 
     def guardar_predicciones(self, df: pl.DataFrame, fecha: date, version: str) -> None:
         """Guarda las predicciones del día y actualiza el puntero ULTIMA."""

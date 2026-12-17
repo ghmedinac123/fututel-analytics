@@ -9,15 +9,26 @@ class MetricasModelo(BaseModel):
     test_precision: float = Field(..., description="Precisión de clase positiva", examples=[0.9292])
     test_recall: float = Field(..., description="Recall de clase positiva", examples=[0.9654])
     test_f1: float = Field(..., description="F1-Score", examples=[0.9469])
-    test_roc_auc: float = Field(..., description="Área bajo curva ROC", examples=[0.9971])
-    cv_roc_auc: float = Field(..., description="ROC-AUC en cross-validation", examples=[0.9961])
+    test_roc_auc: float | None = Field(..., description="Área bajo curva ROC (None si no está definida)", examples=[0.9971])
+    cv_roc_auc: float | None = Field(..., description="ROC-AUC medio por foto (None si no está definido)", examples=[0.9961])
+    pr_auc: float | None = Field(None, description="Área bajo la curva precisión-recall")
+    precision_at_k: dict[str, float] | None = Field(None, description="Precisión en el top-k de la cartera")
+    lift_decil: float | None = Field(None, description="Lift del decil superior")
+    brier: float | None = Field(None, description="Brier score de las probabilidades")
+    baseline: dict | None = Field(None, description="Métricas de ranking del baseline")
+    regla_vieja: dict | None = Field(None, description="Métricas de ranking de la regla heredada")
+    promovido: bool | None = Field(None, description="Si el modelo fue promovido a vigente")
+    umbrales_nivel: dict[str, float] | None = Field(None, description="Probabilidad mínima (0-1) de cada nivel")
+    calidad: dict | None = Field(None, description="Validación del dataset de entrenamiento")
 
 
 class DatasetInfo(BaseModel):
     """Información del dataset de entrenamiento."""
-    samples_train: int = Field(..., description="Usuarios en set de entrenamiento", examples=[5452])
-    samples_test: int = Field(..., description="Usuarios en set de prueba", examples=[1363])
+    samples_train: int | None = Field(None, description="Filas de entrenamiento (no se conserva con el modelo temporal)", examples=[5452])
+    samples_test: int | None = Field(None, description="Filas de prueba (no se conserva con el modelo temporal)", examples=[1363])
     churn_rate: float = Field(..., description="Tasa de churn (%)", examples=[16.96])
+    filas: int | None = Field(None, description="Filas totales del dataset")
+    fotos: int | None = Field(None, description="Fotos (cortes mensuales) del dataset")
     solo_estandar: bool | None = Field(None, description="Entrenado solo con clientes estándar")
 
 
@@ -108,7 +119,7 @@ class ModeloDisponible(BaseModel):
     model_name: str = Field(..., description="Nombre del modelo")
     saved_at: str = Field(..., description="Fecha de guardado")
     test_accuracy: float = Field(..., description="Precisión en test", examples=[0.9817])
-    test_roc_auc: float = Field(..., description="ROC-AUC", examples=[0.9971])
+    test_roc_auc: float | None = Field(..., description="ROC-AUC", examples=[0.9971])
 
 
 class InfoModelo(BaseModel):
