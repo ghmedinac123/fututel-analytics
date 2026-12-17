@@ -1,5 +1,7 @@
 from datetime import date
 
+import json
+
 import numpy as np
 import polars as pl
 import pytest
@@ -97,8 +99,42 @@ def test_metricas_heredadas_y_tipos():
     assert m["cv_roc_auc"] == pytest.approx(1.0)
 
 
-def test_metricas_sin_positivos_no_avisa_ni_rompe():
+def test_metricas_sin_positivos_devuelve_none_y_es_json():
     df = _df().with_columns(y=pl.lit(0).cast(pl.Int8))
     m = metricas(df, np.linspace(0, 1, 8), 0.5)
-    assert np.isnan(m["roc_auc"]) and np.isnan(m["cv_roc_auc"])
+    assert m["roc_auc"] is None and m["test_roc_auc"] is None and m["cv_roc_auc"] is None
     assert m["test_precision"] == 0.0
+    json.dumps(m, allow_nan=False)
+
+
+def test_metricas_tramo_vacio():
+    with pytest.raises(ValueError, match="tramo vacío"):
+        metricas(_df().clear(), np.array([]), 0.5)
+
+
+def test_lift_decil_dos_fotos():
+    df = pl.DataFrame(
+        {"T": [T1] * 10 + [T2] * 10, "y": [1] + [0] * 9 + [0] * 5 + [1] * 2 + [0] * 3}
+    ).with_columns(pl.col("y").cast(pl.Int8))
+    p = np.concatenate([np.arange(10, 0, -1.0), np.arange(10, 0, -1.0)])
+    # foto 1: top 1 fila acierta (1.0/0.1=10); foto 2: top 1 fila no acierta (0)
+    assert lift_decil(df, p) == pytest.approx(5.0)
+
+
+def test_regla_vieja_no_activa_con_pocos_dias():
+    df = pl.DataFrame(
+        {"T": [T1, T1], "y": [0, 0], "facturas_vencidas": [3.0, 2.0],
+         "dias_sin_pago": [60.0, 90.0]}
+    )
+    assert puntaje_regla_vieja(df).tolist() == [3060, 2090]
+
+
+def test_puerta_igualdad_exacta_promueve():
+    base = _m(60, 0.2, 0.3)
+    ok, _ = decidir_promocion(_m(60, 0.2, 0.3), base)
+    assert ok
+
+
+def test_puerta_motivo_precision_at_100():
+    ok, motivo = decidir_promocion(_m(100, 0.3, 0.2), _m(100, 0.2, 0.3))
+    assert not ok and "@100" in motivo

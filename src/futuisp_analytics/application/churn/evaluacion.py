@@ -51,7 +51,11 @@ def _ordenar_desc(puntaje: np.ndarray) -> np.ndarray:
 
 
 def precision_at_k(df: pl.DataFrame, puntaje: np.ndarray, k: int) -> float:
-    """Media por foto de la fracción de positivos entre los k de mayor puntaje."""
+    """Media por foto de la fracción de positivos entre los k de mayor puntaje.
+
+    Los empates se desempatan por el orden de filas: el llamador entrega el dataset
+    ordenado por (T, usuario_id).
+    """
     y = df["y"].to_numpy()
     valores = []
     for idx in _indices_por_foto(df):
@@ -64,6 +68,7 @@ def lift_decil(df: pl.DataFrame, puntaje: np.ndarray) -> float:
     """Media por foto de la tasa en el decil superior sobre la tasa de la foto.
 
     Las fotos sin positivos se omiten (la tasa base es 0); sin ninguna, devuelve 0.0.
+    Los empates se desempatan por el orden de filas (dataset ordenado por T, usuario_id).
     """
     y = df["y"].to_numpy()
     valores = []
@@ -77,31 +82,34 @@ def lift_decil(df: pl.DataFrame, puntaje: np.ndarray) -> float:
     return float(np.mean(valores)) if valores else 0.0
 
 
-def _auc_o_nan(y: np.ndarray, prob: np.ndarray) -> float:
+def _auc_o_none(y: np.ndarray, prob: np.ndarray) -> float | None:
     if len(np.unique(y)) < 2:
-        return float("nan")
+        return None
     return float(roc_auc_score(y, prob))
 
 
-def _auc_medio_por_foto(df: pl.DataFrame, prob: np.ndarray) -> float:
-    """Media de ROC-AUC por foto, ignorando las de una sola clase (NaN si ninguna sirve)."""
+def _auc_medio_por_foto(df: pl.DataFrame, prob: np.ndarray) -> float | None:
+    """Media de ROC-AUC por foto, ignorando las de una sola clase (None si ninguna sirve)."""
     y = df["y"].to_numpy()
-    aucs = [_auc_o_nan(y[i], prob[i]) for i in _indices_por_foto(df)]
-    validos = [a for a in aucs if not math.isnan(a)]
-    return float(np.mean(validos)) if validos else float("nan")
+    aucs = [_auc_o_none(y[i], prob[i]) for i in _indices_por_foto(df)]
+    validos = [a for a in aucs if a is not None]
+    return float(np.mean(validos)) if validos else None
 
 
 def metricas(df: pl.DataFrame, prob: np.ndarray, umbral_alto: float) -> dict:
     """Métricas sobre todo el tramo y por foto, más las heredadas con prob >= umbral_alto.
 
-    roc_auc y cv_roc_auc valen NaN cuando no hay dos clases.
+    roc_auc, test_roc_auc y cv_roc_auc valen None cuando no están definidos (sin dos clases).
+    Lanza ValueError si el tramo está vacío.
     """
+    if df.height == 0:
+        raise ValueError("tramo vacío")
     y = df["y"].to_numpy()
     pred = (prob >= umbral_alto).astype(int)
     precision, recall, f1, _ = precision_recall_fscore_support(
         y, pred, average="binary", pos_label=1, zero_division=0
     )
-    roc = _auc_o_nan(y, prob)
+    roc = _auc_o_none(y, prob)
     return {
         "pr_auc": float(average_precision_score(y, prob)) if y.any() else 0.0,
         "roc_auc": roc,
