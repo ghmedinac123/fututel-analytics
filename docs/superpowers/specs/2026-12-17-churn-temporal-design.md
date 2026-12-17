@@ -208,6 +208,16 @@ El usuario quiere lo más importante: **un dataset confiable, depurado de los da
 9. **Parquet sin dependencias nuevas.** Polars escribe y lee parquet de forma nativa; `pyarrow` no está en la imagen y no hace falta.
    - El job usa la misma imagen y el mismo usuario (uid 1000), que ya es dueño de `models/`.
 
+## Decisión del usuario sobre la puerta (2026-12-17)
+
+Con datos reales, el modelo supera a la línea base en PR-AUC (0,055 frente a 0,048), lift (1,81 frente a 1,42) y precision@200, pero pierde por 0,0075 en precision@100, unos 3 clientes de 400. Unos 9 de cada 10 retiros vienen de clientes que pagaban con normalidad.
+
+El usuario eligió la opción 1. Se promueve si se cumplen todas estas condiciones:
+- PR-AUC ≥ la de la línea base;
+- lift del decil superior ≥ el de la línea base;
+- precision@100 ≥ la de la línea base − 0,01;
+- al menos 60 positivos en el tramo de prueba.
+
 ## Lo que queda al implementador
 
 Nombres internos de los módulos y helpers, la estructura exacta de los parquet y el formato del reporte de calidad, siempre dentro de las capas descritas.

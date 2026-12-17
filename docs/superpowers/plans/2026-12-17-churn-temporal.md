@@ -36,7 +36,7 @@
   - con `solo_estandar` (por defecto True): `diapago == 2` y `corteautomatico == 15`.
   - En la foto de predicción (hoy) además `credito == 0`.
 - **Tramos temporales.** Con las fotos ordenadas: prueba = las últimas 4; hueco = las 2 anteriores; calibración = las 3 anteriores; entrenamiento = el resto, mínimo 6.
-- **Puerta de promoción.** Se promueve si `positivos_test ≥ 60`, `pr_auc ≥ baseline.pr_auc` y `precision@100 ≥ baseline.precision@100`, usando medias por foto de prueba.
+- **Puerta de promoción** (decidida por el usuario el 2026-12-17, opción 1). Se promueve si `positivos_test ≥ 60`, `pr_auc ≥ baseline.pr_auc`, `lift_decil ≥ baseline.lift_decil` y `precision@100 ≥ baseline.precision@100 − 0.01` (tolerancia de 1 cliente por cada 100).
 - **Niveles de riesgo.** Con `base` = tasa de positivos del tramo de calibración, y `p` como probabilidad 0–1:
   - "CRÍTICO" si `p ≥ 5·base`;
   - "ALTO" si `p ≥ 3·base`;
