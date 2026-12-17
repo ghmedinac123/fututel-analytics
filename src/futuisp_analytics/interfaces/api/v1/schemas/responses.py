@@ -16,7 +16,7 @@ class MetricaPeriodoResponse(BaseModel):
 class MetricasMesResponse(BaseModel):
     """Response de métricas mensuales."""
     
-    periodo: str = Field(..., description="Período analizado (YYYY-MM)", example="2024-10")
+    periodo: str = Field(..., description="Período analizado (YYYY-MM)", examples=["2024-10"])
     total_facturas: int = Field(..., description="Total de facturas analizadas")
     metricas: dict[str, MetricaPeriodoResponse] = Field(
         ...,
@@ -27,8 +27,8 @@ class MetricasMesResponse(BaseModel):
 class HealthResponse(BaseModel):
     """Response del health check."""
     
-    status: str = Field(..., example="healthy")
-    service: str = Field(..., example="FUTUISP Analytics")
-    version: str = Field(..., example="0.1.0")
-    database: str = Field(..., example="connected")
-    redis: str = Field(..., example="connected")
+    status: str = Field(..., examples=["healthy"])
+    service: str = Field(..., examples=["FUTUISP Analytics"])
+    version: str = Field(..., examples=["0.1.0"])
+    database: str = Field(..., examples=["connected"])
+    redis: str = Field(..., examples=["connected"])

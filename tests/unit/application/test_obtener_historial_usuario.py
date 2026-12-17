@@ -90,3 +90,11 @@ async def test_sin_facturas_mensaje():
 async def test_sin_facturas_no_estandar_mensaje_original():
     res = await ObtenerHistorialUsuario(RepoFalso([])).execute(7, solo_estandar=False)
     assert res["mensaje"] == "No se encontraron facturas para este usuario"
+
+
+@pytest.mark.asyncio
+async def test_sin_pago_aparece_en_por_periodo_y_cuenta_en_total():
+    repo = RepoFalso([_analisis(1, PeriodoPago.OPTIMO), _analisis(2, PeriodoPago.SIN_PAGO)])
+    res = await ObtenerHistorialUsuario(repo).execute(1)
+    assert res["resumen"]["por_periodo"]["SIN_PAGO"] == 1
+    assert res["resumen"]["total_facturas"] == 2

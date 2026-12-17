@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 class MetricasMesResponse(BaseModel):
     """Respuesta de métricas mensuales de comportamiento de pago."""
-    periodo: str = Field(..., description="Período analizado", example="2024-10-01 a 2024-11-01")
+    periodo: str = Field(..., description="Período analizado", examples=["2024-10-01 a 2024-11-01"])
     zona_id: Optional[int] = Field(None, description="ID de zona filtrada")
     total_facturas: int = Field(..., description="Total de facturas en el período")
     total_monto: float = Field(..., description="Monto total facturado")
@@ -36,14 +36,14 @@ class FacturaMes(BaseModel):
     emitido: date = Field(..., description="Fecha de emisión")
     pago: Optional[date] = Field(None, description="Fecha de pago")
     total: float = Field(..., description="Monto total")
-    estado: str = Field(..., description="Estado de la factura", example="Pagado")
+    estado: str = Field(..., description="Estado de la factura", examples=["Pagado"])
     dias_pago: Optional[int] = Field(None, description="Días que tomó pagar")
-    periodo: str = Field(..., description="Período de pago", example="OPTIMO")
+    periodo: str = Field(..., description="Período de pago", examples=["OPTIMO"])
 
 
 class FacturasPorMes(BaseModel):
     """Facturas agrupadas por mes."""
-    mes: str = Field(..., description="Mes (YYYY-MM)", example="2024-10")
+    mes: str = Field(..., description="Mes (YYYY-MM)", examples=["2024-10"])
     facturas: List[FacturaMes] = Field(..., description="Lista de facturas del mes")
     total_mes: float = Field(..., description="Total facturado en el mes")
     pagado_mes: float = Field(..., description="Total pagado en el mes")
@@ -65,7 +65,7 @@ class HistorialUsuarioResponse(BaseModel):
     
     # Score y nivel de riesgo
     score_general: float = Field(..., description="Score de comportamiento (0-100)", ge=0, le=100)
-    nivel_riesgo: str = Field(..., description="Nivel de riesgo", example="BAJO")
+    nivel_riesgo: str = Field(..., description="Nivel de riesgo", examples=["BAJO"])
     
     # Estadísticas generales
     total_facturas: int = Field(..., description="Total de facturas")
@@ -87,7 +87,7 @@ class HistorialUsuarioResponse(BaseModel):
 
 class MetricasMensuales(BaseModel):
     """Métricas de un mes específico."""
-    mes: str = Field(..., description="Mes (YYYY-MM)", example="2024-10")
+    mes: str = Field(..., description="Mes (YYYY-MM)", examples=["2024-10"])
     total_facturas: int = Field(..., description="Total de facturas")
     total_monto: float = Field(..., description="Monto total")
     score_promedio: float = Field(..., description="Score promedio", ge=0, le=100)
@@ -119,9 +119,9 @@ class ResumenAnual(BaseModel):
 
 class TendenciaPeriodo(BaseModel):
     """Tendencia de un período específico a lo largo del año."""
-    periodo: str = Field(..., description="Nombre del período", example="OPTIMO")
+    periodo: str = Field(..., description="Nombre del período", examples=["OPTIMO"])
     porcentaje_promedio: float = Field(..., description="Porcentaje promedio", ge=0, le=100)
-    tendencia: str = Field(..., description="Dirección de la tendencia", example="CRECIENTE")
+    tendencia: str = Field(..., description="Dirección de la tendencia", examples=["CRECIENTE"])
 
 
 class AnalisisAnualResponse(BaseModel):
@@ -144,7 +144,7 @@ class UsuarioScore(BaseModel):
     
     # Métricas de comportamiento
     score: float = Field(..., description="Score de comportamiento (0-100)", ge=0, le=100)
-    nivel_riesgo: str = Field(..., description="Nivel de riesgo", example="BAJO")
+    nivel_riesgo: str = Field(..., description="Nivel de riesgo", examples=["BAJO"])
     total_facturas: int = Field(..., description="Total de facturas")
     total_pagado: float = Field(..., description="Total pagado")
     dias_promedio_pago: float = Field(..., description="Días promedio para pagar")
@@ -158,8 +158,8 @@ class UsuarioScore(BaseModel):
 
 class TopUsuariosResponse(BaseModel):
     """Respuesta de ranking de usuarios."""
-    periodo: str = Field(..., description="Período analizado", example="2024-10-01 a 2024-11-01")
-    orden: str = Field(..., description="Tipo de ordenamiento", example="mejor")
+    periodo: str = Field(..., description="Período analizado", examples=["2024-10-01 a 2024-11-01"])
+    orden: str = Field(..., description="Tipo de ordenamiento", examples=["mejor"])
     total_usuarios: int = Field(..., description="Total de usuarios en el ranking")
     usuarios: List[UsuarioScore] = Field(..., description="Lista de usuarios ordenados")
 

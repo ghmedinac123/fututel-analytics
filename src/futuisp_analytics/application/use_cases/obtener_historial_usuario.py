@@ -84,6 +84,7 @@ class ObtenerHistorialUsuario:
                     "ACEPTABLE": contadores[PeriodoPago.ACEPTABLE],
                     "CRITICO": contadores[PeriodoPago.CRITICO],
                     "PENDIENTE": contadores[PeriodoPago.PENDIENTE],
+                    "SIN_PAGO": contadores[PeriodoPago.SIN_PAGO],
                     "EN_PLAZO": contadores[PeriodoPago.EN_PLAZO],
                 },
             },

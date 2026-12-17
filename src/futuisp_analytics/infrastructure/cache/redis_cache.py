@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 import redis.asyncio as redis
 
+from futuisp_analytics.infrastructure.config.logging import logger
 from futuisp_analytics.infrastructure.config.settings import get_settings
 
 
@@ -45,7 +46,7 @@ class RedisCache:
             if value:
                 return json.loads(value)
         except Exception as e:
-            print(f"Error obteniendo de caché: {e}")
+            logger.warning(f"Error obteniendo de caché: {e}")
         
         return None
     
@@ -67,7 +68,7 @@ class RedisCache:
             await self._client.setex(key, ttl, serialized)
             return True
         except Exception as e:
-            print(f"Error guardando en caché: {e}")
+            logger.warning(f"Error guardando en caché: {e}")
             return False
     
     async def delete(self, key: str) -> bool:
@@ -79,7 +80,7 @@ class RedisCache:
             await self._client.delete(key)
             return True
         except Exception as e:
-            print(f"Error eliminando de caché: {e}")
+            logger.warning(f"Error eliminando de caché: {e}")
             return False
     
     async def clear_pattern(self, pattern: str) -> int:
@@ -96,7 +97,7 @@ class RedisCache:
                 return await self._client.delete(*keys)
             return 0
         except Exception as e:
-            print(f"Error limpiando patrón: {e}")
+            logger.warning(f"Error limpiando patrón: {e}")
             return 0
 
 

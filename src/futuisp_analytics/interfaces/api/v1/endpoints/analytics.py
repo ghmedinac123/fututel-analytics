@@ -1,20 +1,23 @@
 """Endpoints de analytics."""
 from datetime import date
-from fastapi import APIRouter, Depends, Query
+
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from futuisp_analytics.application.use_cases.obtener_analisis_anual import ObtenerAnalisisAnual
+from futuisp_analytics.application.use_cases.obtener_historial_usuario import ObtenerHistorialUsuario
 from futuisp_analytics.application.use_cases.obtener_metricas_mes import ObtenerMetricasMes
+from futuisp_analytics.application.use_cases.obtener_ranking_global import ObtenerRankingGlobal
+from futuisp_analytics.infrastructure.cache.redis_cache import redis_cache
+from futuisp_analytics.infrastructure.config.settings import get_settings
 from futuisp_analytics.infrastructure.database.connection import get_db_session
 from futuisp_analytics.infrastructure.database.repositories.factura_repository_impl import (
     FacturaRepositoryImpl,
 )
-from futuisp_analytics.application.use_cases.obtener_historial_usuario import ObtenerHistorialUsuario
-from futuisp_analytics.application.use_cases.obtener_analisis_anual import ObtenerAnalisisAnual
-from futuisp_analytics.domain.value_objects.score_cliente import ScoreCliente
-from fastapi import Path
-
-
-from futuisp_analytics.infrastructure.cache.redis_cache import redis_cache
+from futuisp_analytics.infrastructure.database.repositories.ranking_repository_impl import (
+    RankingRepositoryImpl,
+)
+from futuisp_analytics.interfaces.api.v1.cache_helper import cacheado
 from futuisp_analytics.interfaces.api.v1.schemas import MetricasMesResponse
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
@@ -35,12 +38,12 @@ async def obtener_comportamiento_pagos(
     fecha_inicio: date = Query(
         ...,
         description="Fecha inicio (YYYY-MM-DD)",
-        example="2024-10-01"
+        examples=["2024-10-01"]
     ),
     fecha_fin: date = Query(
         ...,
         description="Fecha fin (YYYY-MM-DD)",
-        example="2024-11-01"
+        examples=["2024-11-01"]
     ),
     zona_id: int | None = Query(
         None,
@@ -59,31 +62,20 @@ async def obtener_comportamiento_pagos(
     - PENDIENTE: Facturas sin pagar
     """
     
-    # Generar cache key
     key = cache_key(
         "metricas", fecha_inicio, fecha_fin, zona_id or "all",
         solo_estandar=solo_estandar,
     )
-    
-    # Intentar obtener de caché
-    cached = await redis_cache.get(key)
-    if cached:
-        return MetricasMesResponse(**cached)
-    
-    # Ejecutar caso de uso
-    repo = FacturaRepositoryImpl(session)
-    use_case = ObtenerMetricasMes(repo)
-    
-    resultado = await use_case.execute(
-        fecha_inicio=fecha_inicio,
-        fecha_fin=fecha_fin,
-        zona_id=zona_id,
-        solo_estandar=solo_estandar,
-    )
-    
-    # Guardar en caché
-    await redis_cache.set(key, resultado, ttl=300)
-    
+
+    async def calcular():
+        return await ObtenerMetricasMes(FacturaRepositoryImpl(session)).execute(
+            fecha_inicio=fecha_inicio,
+            fecha_fin=fecha_fin,
+            zona_id=zona_id,
+            solo_estandar=solo_estandar,
+        )
+
+    resultado = await cacheado(redis_cache, key, 300, calcular)
     return MetricasMesResponse(**resultado)
 
 
@@ -94,7 +86,10 @@ async def limpiar_cache(
         description="Patrón de keys a eliminar"
     )
 ):
-    """Limpia el caché de métricas."""
+    """Limpia el caché por patrón de keys.
+
+    Ejemplos: `metricas:*` (default) o `ranking:*` para invalidar el snapshot del ranking.
+    """
     
     deleted = await redis_cache.clear_pattern(pattern)
     
@@ -123,27 +118,16 @@ async def obtener_historial_usuario_endpoint(
     - Distribución por período de pago
     """
     
-    # Cache key sin fechas
     key = cache_key(
         "user", usuario_id, "history", "complete", solo_estandar=solo_estandar
     )
-    cached = await redis_cache.get(key)
-    if cached:
-        return cached
-    
-    # Ejecutar caso de uso
-    repo = FacturaRepositoryImpl(session)
-    use_case = ObtenerHistorialUsuario(repo)
-    
-    # ✅ Solo pasar usuario_id
-    resultado = await use_case.execute(
-        usuario_id=usuario_id, solo_estandar=solo_estandar
-    )
-    
-    # Guardar en caché (10 minutos)
-    await redis_cache.set(key, resultado, ttl=600)
-    
-    return resultado
+
+    async def calcular():
+        return await ObtenerHistorialUsuario(FacturaRepositoryImpl(session)).execute(
+            usuario_id=usuario_id, solo_estandar=solo_estandar
+        )
+
+    return await cacheado(redis_cache, key, 600, calcular)
 
 
 @router.get("/annual-analysis/{año}")
@@ -162,24 +146,14 @@ async def obtener_analisis_anual_endpoint(
     - Tendencias por período
     """
     
-    # Cache key
     key = cache_key("annual", año, zona_id or "all", solo_estandar=solo_estandar)
-    cached = await redis_cache.get(key)
-    if cached:
-        return cached
-    
-    # Ejecutar caso de uso
-    repo = FacturaRepositoryImpl(session)
-    use_case = ObtenerAnalisisAnual(repo)
-    
-    resultado = await use_case.execute(
-        año=año, zona_id=zona_id, solo_estandar=solo_estandar
-    )
-    
-    # Guardar en caché (30 minutos - datos históricos)
-    await redis_cache.set(key, resultado, ttl=1800)
-    
-    return resultado
+
+    async def calcular():
+        return await ObtenerAnalisisAnual(FacturaRepositoryImpl(session)).execute(
+            año=año, zona_id=zona_id, solo_estandar=solo_estandar
+        )
+
+    return await cacheado(redis_cache, key, 1800, calcular)
 
 
 @router.get("/top-users")
@@ -187,7 +161,7 @@ async def obtener_top_usuarios_endpoint(
     fecha_inicio: date = Query(..., description="Fecha inicio"),
     fecha_fin: date = Query(..., description="Fecha fin"),
     limite: int = Query(100, ge=1, le=1000, description="Cantidad de usuarios"),
-    orden: str = Query("mejor", regex="^(mejor|peor)$", description="Ordenar por mejor o peor"),
+    orden: str = Query("mejor", pattern="^(mejor|peor)$", description="Ordenar por mejor o peor"),
     solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -199,27 +173,20 @@ async def obtener_top_usuarios_endpoint(
     - limite: Cantidad de usuarios a retornar
     """
     
-    # Cache key
     key = cache_key(
         "top", fecha_inicio, fecha_fin, limite, orden, solo_estandar=solo_estandar
     )
-    cached = await redis_cache.get(key)
-    if cached:
-        return cached
-    
-    # Ejecutar
-    repo = FacturaRepositoryImpl(session)
-    resultado = await repo.obtener_top_usuarios(
-        fecha_inicio=fecha_inicio,
-        fecha_fin=fecha_fin,
-        limite=limite,
-        orden=orden,
-        solo_estandar=solo_estandar,
-    )
-    
-    # Caché 5 minutos
-    await redis_cache.set(key, resultado, ttl=300)
-    
+
+    async def calcular():
+        return await FacturaRepositoryImpl(session).obtener_top_usuarios(
+            fecha_inicio=fecha_inicio,
+            fecha_fin=fecha_fin,
+            limite=limite,
+            orden=orden,
+            solo_estandar=solo_estandar,
+        )
+
+    resultado = await cacheado(redis_cache, key, 300, calcular)
     return {
         "periodo": f"{fecha_inicio} a {fecha_fin}",
         "orden": orden,
@@ -229,18 +196,19 @@ async def obtener_top_usuarios_endpoint(
     }
 
 
-def _ranking_use_case(session: AsyncSession):
-    from futuisp_analytics.application.use_cases.obtener_ranking_global import (
-        ObtenerRankingGlobal,
-    )
-    from futuisp_analytics.infrastructure.config.settings import get_settings
-    from futuisp_analytics.infrastructure.database.repositories.ranking_repository_impl import (
-        RankingRepositoryImpl,
-    )
+def get_cache():
+    """Dependencia: caché de la aplicación."""
+    return redis_cache
 
+
+def get_ranking_use_case(
+    session: AsyncSession = Depends(get_db_session),
+    cache=Depends(get_cache),
+) -> ObtenerRankingGlobal:
+    """Dependencia: caso de uso del ranking (dueño del snapshot cacheado)."""
     return ObtenerRankingGlobal(
         RankingRepositoryImpl(session),
-        redis_cache,
+        cache,
         get_settings().score_umbral_minimo_facturas,
     )
 
@@ -251,19 +219,19 @@ async def obtener_ranking_global_endpoint(
     por_pagina: int = Query(50, ge=1, le=100, description="Registros por página"),
     orden: str = Query(
         "peor",
-        regex="^(mejor|peor)$",
+        pattern="^(mejor|peor)$",
         description="Ordenar por mejor o peor score"
     ),
-    buscar: str | None = Query(None, description="Buscar por nombre o cédula"),
+    buscar: str | None = Query(
+        None, max_length=100, description="Buscar por nombre o cédula"
+    ),
     nivel_riesgo: str | None = Query(
         None,
-        regex="^(CRITICO|ALTO|MEDIO|BAJO)$",
+        pattern="^(CRITICO|ALTO|MEDIO|BAJO)$",
         description="Filtrar por nivel de riesgo"
     ),
-    fecha_inicio: date | None = Query(None, description="Fecha inicio análisis"),
-    fecha_fin: date | None = Query(None, description="Fecha fin análisis"),
     solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
-    session: AsyncSession = Depends(get_db_session),
+    use_case: ObtenerRankingGlobal = Depends(get_ranking_use_case),
 ):
     """
     Ranking global de usuarios con paginación y filtros.
@@ -272,7 +240,6 @@ async def obtener_ranking_global_endpoint(
     - `buscar`: Busca por nombre o cédula del cliente
     - `nivel_riesgo`: CRITICO, ALTO, MEDIO, BAJO
     - `orden`: "peor" (críticos primero) o "mejor" (mejores primero)
-    - `fecha_inicio` y `fecha_fin`: Rango de análisis
     
     **Paginación**:
     - `pagina`: Número de página (default: 1)
@@ -284,7 +251,6 @@ async def obtener_ranking_global_endpoint(
 ```
     """
     
-    use_case = _ranking_use_case(session)
     return await use_case.execute(
         pagina=pagina,
         por_pagina=por_pagina,
@@ -299,7 +265,7 @@ async def obtener_ranking_global_endpoint(
 @router.get("/global-stats")
 async def obtener_estadisticas_globales(
     solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
-    session: AsyncSession = Depends(get_db_session),
+    use_case: ObtenerRankingGlobal = Depends(get_ranking_use_case),
 ):
     """
     Obtiene estadísticas globales agregadas de TODOS los usuarios.
@@ -321,4 +287,4 @@ async def obtener_estadisticas_globales(
         "facturas_morosas": 146000
     }
     """
-    return await _ranking_use_case(session).estadisticas(solo_estandar)
+    return await use_case.estadisticas(solo_estandar)
