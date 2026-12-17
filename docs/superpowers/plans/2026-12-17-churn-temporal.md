@@ -207,6 +207,7 @@
 **Interfaces:**
 - Produces:
   - `puntaje_baseline(df: pl.DataFrame) -> np.ndarray`: `facturas_vencidas * 1000 + dias_sin_pago`, con nulos como 0.
+  - `puntaje_regla_vieja(df: pl.DataFrame) -> np.ndarray`: reproduce la etiqueta con la que se entrenó el modelo viejo, que la imitaba con un AUC de 0,9999. Vale `(facturas_vencidas >= 3 & dias_sin_pago > 60) * 1_000_000 + facturas_vencidas * 1000 + dias_sin_pago`, con nulos como 0. Sirve para medir "antes vs después" en las mismas fotos de prueba.
   - `precision_at_k(df: pl.DataFrame, puntaje: np.ndarray, k: int) -> float`: media por foto `T` de la fracción de positivos entre los k de mayor puntaje de esa foto. Si una foto tiene menos de k filas, se usan todas.
   - `lift_decil(df, puntaje) -> float`: media por foto de la tasa de positivos en el decil superior dividida entre la tasa de la foto.
   - `metricas(df, prob: np.ndarray, umbral_alto: float) -> dict`: claves `pr_auc`, `roc_auc`, `brier`, `precision_at_k` (`{"50", "100", "200"}`), `lift_decil` y `positivos`. Incluye también las heredadas, calculadas con `prob ≥ umbral_alto`: `test_accuracy`, `test_precision`, `test_recall`, `test_f1`, `test_roc_auc` (= `roc_auc`) y `cv_roc_auc` (= media de ROC-AUC por foto, ignorando fotos de una sola clase).
@@ -244,6 +245,7 @@
     - `modelo: ModeloChurn`;
     - `particion`;
     - `metricas_modelo` y `metricas_baseline` sobre prueba;
+    - `metricas_regla_vieja` sobre prueba: informativa, no entra en la puerta;
     - `umbrales`, calculados con la tasa de calibración;
     - `promovido` y `motivo`;
     - `params`;
@@ -303,7 +305,7 @@
     - `guardar_modelo(version: str, resultado: ResultadoEntrenamientoChurn, dataset: pl.DataFrame, calidad: dict, depuracion: dict, solo_estandar: bool) -> None`. Escribe:
       - `churn/<version>/modelo.joblib`;
       - `churn/<version>/dataset.parquet`;
-      - una entrada en `churn/metadata.json`, con `version, entrenado_en (ISO), promovido, motivo, metricas, baseline, umbrales, particion (ISO), params, importancias, calidad, depuracion, solo_estandar, variables, dataset_sha256`.
+      - una entrada en `churn/metadata.json`, con `version, entrenado_en (ISO), promovido, motivo, metricas, baseline, regla_vieja, umbrales, particion (ISO), params, importancias, calidad, depuracion, solo_estandar, variables, dataset_sha256`.
       - Si `promovido`, escribe `churn/ACTUAL` con la versión.
     - `cargar_actual() -> tuple[ModeloChurn, dict] | None`.
     - `listar() -> list[dict]`.
@@ -389,6 +391,16 @@
 ---
 
 ## Verificación final y despliegue (controlador)
+
+0. **Medición "antes"** (hecha el 2026-12-17, antes de implementar):
+   - Métricas y latencias del modelo en producción.
+   - Su top 1000 de riesgo, guardado en `models/comparacion/viejo_2026-12-17.json` (solo ids y probabilidades).
+   - Al terminar, escribir `docs/superpowers/specs/2026-12-17-churn-antes-despues.md` con una tabla antes/después que incluya:
+     - métricas honestas (regla vieja frente a la línea base frente al modelo nuevo, en las mismas fotos de prueba);
+     - latencia de los endpoints;
+     - RAM de la API;
+     - tiempo y RAM del job.
+   - El 2027-02-17 se cotejan los retiros reales contra el top 100 del viejo y el top 100 del nuevo de hoy (comparación prospectiva).
 
 1. Construir la imagen nueva **sin reiniciar la API**.
 2. Ejecutar `scripts/churn_job.sh entrenar --archivar-legado`, que es de solo lectura sobre la BD. Revisar:
