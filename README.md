@@ -2,6 +2,8 @@
 
 Microservicio Python para análisis estadístico de comportamiento de pagos en FUTUISP, implementado con arquitectura hexagonal (puertos y adaptadores).
 
+Churn: jobs de entrenamiento/puntuación y cron sugerido en [docs/churn-jobs.md](docs/churn-jobs.md).
+
 ## 📋 Características
 
 - **Análisis de comportamiento de pagos** clasificado en períodos:

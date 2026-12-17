@@ -43,7 +43,6 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Copiar solo código necesario (NO tests, NO .git, NO .venv local)
 COPY src/ ./src/
-COPY models/ ./models/
 
 # Variables de entorno
 ENV PYTHONUNBUFFERED=1 \
@@ -53,6 +52,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Usuario no-root (seguridad)
 RUN useradd --create-home --shell /bin/bash appuser && \
+    mkdir -p /app/models /app/logs && \
     chown -R appuser:appuser /app
 USER appuser
 
