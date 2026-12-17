@@ -38,6 +38,7 @@ services:
       - futuisp-network
     volumes:
       - ./logs:/app/logs
+      - ./models:/app/models  # Persistir modelos de churn entre despliegues (dueño uid 1000)
     healthcheck:
       test:
         [

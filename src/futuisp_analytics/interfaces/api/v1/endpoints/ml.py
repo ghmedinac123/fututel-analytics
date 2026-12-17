@@ -80,6 +80,7 @@ async def obtener_info_modelo():
                     "samples_train": metrics.get("samples_train"),
                     "samples_test": metrics.get("samples_test"),
                     "churn_rate": metrics.get("churn_rate"),
+                    "solo_estandar": metrics.get("solo_estandar"),
                 },
                 "features_count": len(feature_names),
             },
