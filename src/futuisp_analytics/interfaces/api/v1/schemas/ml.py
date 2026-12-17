@@ -1,5 +1,5 @@
 """Schemas Pydantic para endpoints de Machine Learning."""
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -35,14 +35,28 @@ class ResultadoEntrenamiento(BaseModel):
     top_features: List[TopFeature] = Field(..., description="Top 5 features más importantes")
 
 
+# ✅ ACTUALIZADO: Agregado total_facturas
 class MetricasUsuario(BaseModel):
     """Métricas específicas de un usuario."""
     facturas_pendientes: int = Field(..., description="Cantidad de facturas sin pagar", example=4)
     deuda_total: float = Field(..., description="Deuda acumulada total", example=180000.0)
     promedio_dias_pago: float = Field(..., description="Promedio de días para pagar", example=25.3)
     pagos_puntuales: float = Field(..., description="% de pagos puntuales (<10 días)", example=15.0)
+    total_facturas: int = Field(..., description="Total de facturas históricas", example=24)  # ✅ NUEVO
 
 
+# ✅ NUEVO: Schema para explicación SHAP
+class ExplicacionSHAP(BaseModel):
+    """Explicación individual de un factor de riesgo usando SHAP."""
+    feature: str = Field(..., description="Nombre técnico de la feature", example="facturas_pagadas_ultimos_3m")
+    valor: float = Field(..., description="Valor actual de la feature", example=0.0)
+    impacto_shap: float = Field(..., description="Impacto SHAP (contribución al riesgo)", example=0.8342)
+    direccion: str = Field(..., description="Dirección del impacto", example="aumenta_riesgo")
+    explicacion: str = Field(..., description="Explicación en lenguaje natural", example="No pagó ninguna factura últimos 3 meses, aumenta el riesgo")
+    magnitud: float = Field(..., description="Magnitud absoluta del impacto", example=0.8342)
+
+
+# ✅ ACTUALIZADO: Agregado explicacion_shap
 class PrediccionUsuario(BaseModel):
     """Predicción de churn para un usuario específico."""
     usuario_id: int = Field(..., description="ID del usuario", example=7790)
@@ -53,6 +67,7 @@ class PrediccionUsuario(BaseModel):
     probabilidad_retiro: float = Field(..., description="Probabilidad de retiro (0-100%)", example=78.5)
     nivel_riesgo: str = Field(..., description="Nivel de riesgo", example="ALTO")
     factores_principales: List[str] = Field(..., description="Factores que contribuyen al riesgo")
+    explicacion_shap: List[ExplicacionSHAP] = Field(..., description="Explicación detallada con SHAP values")  # ✅ NUEVO
     recomendacion: str = Field(..., description="Acción recomendada")
     metricas_usuario: MetricasUsuario = Field(..., description="Métricas del usuario")
 
@@ -69,6 +84,7 @@ class UsuarioEnRiesgo(BaseModel):
     facturas_pendientes: int = Field(..., description="Facturas sin pagar", example=5)
     deuda_total: float = Field(..., description="Deuda total", example=250000.0)
     promedio_dias_pago: float = Field(..., description="Días promedio de pago", example=45.2)
+    total_facturas: int = Field(..., description="Total de facturas históricas", example=48)  # ✅ NUEVO
 
 
 class ResultadoBatch(BaseModel):

@@ -30,6 +30,8 @@ async def entrenar_modelo_churn(
     meses_historicos: int = Query(12, ge=6, le=24),
     min_facturas: int = Query(3, ge=1, le=12),
     test_size: float = Query(0.2, ge=0.1, le=0.4),
+    use_optuna: bool = Query(False),  # ✅ NUEVO
+    n_trials: int = Query(50, ge=10, le=100),  # ✅ NUEVO
     session: AsyncSession = Depends(get_db_session)
 ):
     """Entrena nuevo modelo de predicción de churn."""
@@ -38,7 +40,9 @@ async def entrenar_modelo_churn(
         resultado = await use_case.execute(
             meses_historicos=meses_historicos,
             min_facturas=min_facturas,
-            test_size=test_size
+            test_size=test_size,
+            use_optuna=use_optuna,  # ✅ NUEVO
+            n_trials=n_trials  # ✅ NUEVO
         )
         
         # Limpiar cache después de entrenar

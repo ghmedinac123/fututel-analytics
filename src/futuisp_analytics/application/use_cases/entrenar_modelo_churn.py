@@ -1,6 +1,7 @@
 """
 Caso de uso: Entrenar modelo de predicción de churn.
 Coordina extracción de features, entrenamiento y guardado del modelo.
+✅ VERSIÓN MEJORADA: Soporta optimización con Optuna
 """
 from typing import Dict
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,23 +27,30 @@ class EntrenarModeloChurn:
     
     async def execute(
         self,
-        meses_historicos: int = 24,  # ✅ 2 años en lugar de 12
-        min_facturas: int = 6,       # ✅ 6 facturas en lugar de 3
-        test_size: float = 0.2
+        meses_historicos: int = 24,
+        min_facturas: int = 6,
+        test_size: float = 0.2,
+        use_optuna: bool = False,  # ✅ NUEVO
+        n_trials: int = 50  # ✅ NUEVO
     ) -> Dict:
         """
         Ejecuta entrenamiento completo del modelo.
+        ✅ NUEVO: Soporta optimización con Optuna
         
         Args:
             meses_historicos: Meses de historial para entrenamiento
             min_facturas: Mínimo de facturas por usuario
             test_size: Proporción de datos para validación
+            use_optuna: Si True, optimiza hiperparámetros con Optuna
+            n_trials: Número de iteraciones de Optuna
             
         Returns:
             Diccionario con métricas y path del modelo guardado
         """
         logger.info("=" * 80)
         logger.info("INICIO DE ENTRENAMIENTO DE MODELO DE PREDICCIÓN DE CHURN")
+        if use_optuna:
+            logger.info(f"🔍 Optimización Optuna ACTIVADA ({n_trials} trials)")
         logger.info("=" * 80)
         
         try:
@@ -66,10 +74,13 @@ class EntrenarModeloChurn:
             
             feature_names = self.feature_extractor.get_feature_names()
             
+            # ✅ NUEVO: Pasar parámetros de Optuna
             metrics = self.trainer.train(
                 df=df_training,
                 feature_names=feature_names,
-                test_size=test_size
+                test_size=test_size,
+                use_optuna=use_optuna,  # ✅ NUEVO
+                n_trials=n_trials  # ✅ NUEVO
             )
             
             logger.info(f"✅ Modelo entrenado - Test Accuracy: {metrics['test_accuracy']:.4f}")
@@ -124,7 +135,7 @@ class EntrenarModeloChurn:
                     "cv_roc_auc": metrics["cv_roc_auc_mean"],
                 },
                 "dataset": {
-                    "total_usuarios": df_training.height,  # ← CORREGIDO: usar .height
+                    "total_usuarios": df_training.height,
                     "meses_historicos": meses_historicos,
                     "min_facturas": min_facturas,
                     "samples_train": metrics["samples_train"],
@@ -136,8 +147,12 @@ class EntrenarModeloChurn:
                         "feature": row['feature'],
                         "importance": float(row['importance'])
                     }
-                    for row in feature_importance.head(5).iter_rows(named=True)  # ← CORREGIDO
-                ]
+                    for row in feature_importance.head(5).iter_rows(named=True)
+                ],
+                # ✅ NUEVO: Info de optimización
+                "optuna_enabled": use_optuna,
+                "optuna_trials": n_trials if use_optuna else None,
+                "best_params": metrics.get("best_params") if use_optuna else None,
             }
             
         except Exception as e:

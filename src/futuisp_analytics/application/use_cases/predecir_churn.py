@@ -1,16 +1,20 @@
 """
 Caso de uso: Predecir riesgo de churn para usuarios.
 Carga modelo entrenado y realiza predicciones individuales o masivas.
+✅ VERSIÓN MEJORADA: Con explicabilidad SHAP
 """
 from typing import Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 import polars as pl
+import shap  # ✅ NUEVO
+import numpy as np  # ✅ NUEVO
 
 from futuisp_analytics.infrastructure.ml.feature_extractor import ChurnFeatureExtractor
 from futuisp_analytics.infrastructure.ml.model_storage import ModelStorage
 from futuisp_analytics.infrastructure.config.logging import logger
 from futuisp_analytics.infrastructure.config.settings import get_settings
+
 
 class PredecirChurn:
     """Caso de uso para predecir churn de usuarios."""
@@ -28,18 +32,23 @@ class PredecirChurn:
         # Cargar modelo al inicializar
         self.model, self.feature_names, self.metrics = self.storage.load_model()
         
+        # ✅ NUEVO: Inicializar explainer SHAP (solo una vez)
+        logger.info("Inicializando SHAP explainer...")
+        self.shap_explainer = shap.TreeExplainer(self.model)
+        
         logger.info(f"Modelo cargado - Test Accuracy: {self.metrics.get('test_accuracy', 0):.4f}")
-        logger.info(f"Umbral mínimo facturas: {self.settings.score_umbral_minimo_facturas}") 
+        logger.info(f"Umbral mínimo facturas: {self.settings.score_umbral_minimo_facturas}")
     
     async def predecir_usuario(self, usuario_id: int) -> Optional[Dict]:
         """
         Predice riesgo de churn para un usuario específico.
+        ✅ INCLUYE EXPLICACIÓN SHAP
         
         Args:
             usuario_id: ID del usuario
             
         Returns:
-            Diccionario con predicción o None si usuario no existe
+            Diccionario con predicción + explicación SHAP
         """
         logger.info(f"Prediciendo churn para usuario {usuario_id}")
         
@@ -54,17 +63,19 @@ class PredecirChurn:
         info_usuario = await self._obtener_info_usuario(usuario_id)
         
         # Predecir probabilidad
-        probas = self.model.predict_proba(
-            df_user.select(self.feature_names).to_numpy()
-        )
+        X_user = df_user.select(self.feature_names).to_numpy()
+        probas = self.model.predict_proba(X_user)
         
-        probabilidad_churn = float(probas[0][1] * 100)  # Probabilidad de clase 1 (RIESGO)
+        probabilidad_churn = float(probas[0][1] * 100)
         
         # Clasificar nivel de riesgo
         nivel_riesgo = self._clasificar_riesgo(probabilidad_churn)
         
-        # Obtener features principales que contribuyen al riesgo
+        # Obtener features principales (método legacy)
         factores_riesgo = self._analizar_factores_riesgo(df_user)
+        
+        # ✅ NUEVO: Explicación SHAP
+        explicacion_shap = self._explicar_con_shap(df_user)
         
         # Recomendaciones
         recomendacion = self._generar_recomendacion(
@@ -81,13 +92,15 @@ class PredecirChurn:
             "direccion": info_usuario['direccion'],
             "probabilidad_retiro": round(probabilidad_churn, 2),
             "nivel_riesgo": nivel_riesgo,
-            "factores_principales": factores_riesgo[:5],  # Top 5
+            "factores_principales": factores_riesgo[:5],
+            "explicacion_shap": explicacion_shap,  # ✅ NUEVO
             "recomendacion": recomendacion,
             "metricas_usuario": {
                 "facturas_pendientes": int(df_user["facturas_pendientes"][0]),
                 "deuda_total": float(df_user["deuda_total"][0]),
                 "promedio_dias_pago": float(df_user["promedio_dias_pago"][0]),
                 "pagos_puntuales": float(df_user["porcentaje_pagos_puntuales"][0]),
+                "total_facturas": int(df_user["total_facturas"][0]),  # ✅ NUEVO
             }
         }
         
@@ -168,6 +181,7 @@ class PredecirChurn:
                 "facturas_pendientes": row["facturas_pendientes"],
                 "deuda_total": round(row["deuda_total"], 2),
                 "promedio_dias_pago": round(row["promedio_dias_pago"], 2),
+                "total_facturas": row["total_facturas"],  # ✅ NUEVO
             }
             
             resultados.append(resultado)
@@ -177,6 +191,108 @@ class PredecirChurn:
                 break
         
         return resultados
+    
+    def _explicar_con_shap(self, df_user: pl.DataFrame) -> List[Dict]:
+        """
+        ✅ MEJORADO: Con manejo de errores
+        """
+        try:
+            X_user = df_user.select(self.feature_names).to_numpy()
+            
+            # Calcular SHAP values
+            shap_values = self.shap_explainer.shap_values(X_user)
+            
+            # Manejar diferentes formatos de salida
+            if isinstance(shap_values, list):
+                shap_values_clase1 = shap_values[1][0]
+            else:
+                shap_values_clase1 = shap_values[0]
+            
+            # Crear lista de impactos
+            impacts = []
+            for i, feature_name in enumerate(self.feature_names):
+                valor_feature = float(X_user[0][i])
+                impacto_shap = float(shap_values_clase1[i])
+                
+                # Saltar features con impacto cercano a 0
+                if abs(impacto_shap) < 0.001:
+                    continue
+                
+                # Generar explicación
+                explicacion = self._generar_explicacion_shap(
+                    feature_name, 
+                    valor_feature, 
+                    impacto_shap
+                )
+                
+                impacts.append({
+                    "feature": feature_name,
+                    "valor": round(valor_feature, 2),
+                    "impacto_shap": round(impacto_shap, 4),
+                    "direccion": "aumenta_riesgo" if impacto_shap > 0 else "reduce_riesgo",
+                    "explicacion": explicacion,
+                    "magnitud": abs(impacto_shap)
+                })
+            
+            # Ordenar por magnitud
+            impacts_sorted = sorted(impacts, key=lambda x: x["magnitud"], reverse=True)
+            
+            # Retornar top 5
+            return impacts_sorted[:5]
+        
+        except Exception as e:
+            # ✅ NUEVO: Log de error + fallback
+            logger.error(f"Error calculando SHAP: {e}")
+            return [{
+                "feature": "error",
+                "valor": 0,
+                "impacto_shap": 0,
+                "direccion": "aumenta_riesgo",
+                "explicacion": "No se pudo calcular la explicación SHAP",
+                "magnitud": 0
+            }]
+    
+    def _generar_explicacion_shap(
+        self, 
+        feature: str, 
+        valor: float, 
+        impacto: float
+    ) -> str:
+        """
+        ✅ NUEVO: Genera explicación en español del impacto SHAP.
+        
+        Args:
+            feature: Nombre de la feature
+            valor: Valor de la feature
+            impacto: SHAP value
+            
+        Returns:
+            Explicación en lenguaje natural
+        """
+        direccion = "aumenta" if impacto > 0 else "reduce"
+        
+        # Diccionario de explicaciones personalizadas
+        explicaciones = {
+            "facturas_pendientes": f"Tiene {int(valor)} factura(s) pendiente(s), lo cual {direccion} el riesgo",
+            "deuda_total": f"Deuda acumulada de ${valor:,.0f}, {direccion} el riesgo",
+            "promedio_dias_pago": f"Paga en promedio a los {valor:.0f} días, {direccion} el riesgo",
+            "dias_desde_ultimo_pago": f"Han pasado {valor:.0f} días desde su último pago, {direccion} el riesgo",
+            "ratio_deterioro_explosivo": f"Su comportamiento de pago empeoró {valor:.1f}x recientemente, {direccion} el riesgo",
+            "aceleracion_mora": f"Sus días de mora están acelerando ({valor:.1f}), {direccion} el riesgo",
+            "tendencia_pago": f"Tendencia de pago {'empeorando' if valor > 0 else 'mejorando'} ({valor:.1f} días), {direccion} el riesgo",
+            "ratio_cambio_plan": f"{'Bajó' if valor < 1 else 'Subió'} de plan (ratio {valor:.2f}), {direccion} el riesgo",
+            "presion_economica_relativa": f"Presión económica de {valor:.1f}x salario mínimo, {direccion} el riesgo",
+            "porcentaje_pagos_puntuales": f"Solo {valor:.0f}% de pagos puntuales, {direccion} el riesgo",
+            "dias_mora_real": f"Mora real de {valor:.0f} días post-corte, {direccion} el riesgo",
+            "ratio_actividad_reciente": f"Actividad reciente muy {'baja' if valor < 0.5 else 'alta'} ({valor:.2f}), {direccion} el riesgo",
+        }
+        
+        # Si existe explicación personalizada, usarla
+        if feature in explicaciones:
+            return explicaciones[feature]
+        
+        # Explicación genérica
+        return f"{feature.replace('_', ' ').title()}: {valor:.2f} ({direccion} el riesgo)"
     
     async def _obtener_info_usuario(self, usuario_id: int) -> Dict:
         """Obtiene información básica de un usuario."""
@@ -196,7 +312,7 @@ class PredecirChurn:
         if row:
             return {
                 "nombre": row[0] or "N/A",
-                "apellido": "",  # No existe en tu BD
+                "apellido": "",
                 "telefono": row[1] or "N/A",
                 "email": row[2] or "N/A",
                 "direccion": row[3] or "N/A"
@@ -257,7 +373,10 @@ class PredecirChurn:
             return "MUY BAJO"
     
     def _analizar_factores_riesgo(self, df_user: pl.DataFrame) -> List[str]:
-        """Identifica factores que contribuyen al riesgo."""
+        """
+        Identifica factores que contribuyen al riesgo (método legacy).
+        ✅ MEJORADO: Incluye nuevas features
+        """
         factores = []
         
         row = df_user.row(0, named=True)
@@ -276,9 +395,17 @@ class PredecirChurn:
         if row["promedio_dias_pago"] > 20:
             factores.append(f"Paga con retraso ({row['promedio_dias_pago']:.0f} días promedio)")
         
+        # ✅ NUEVA: Deterioro explosivo
+        if row.get("ratio_deterioro_explosivo", 0) > 2:
+            factores.append(f"Comportamiento empeoró {row['ratio_deterioro_explosivo']:.1f}x")
+        
         # Tendencia empeorando
         if row["tendencia_pago"] > 5:
             factores.append("Tendencia de pago empeorando")
+        
+        # ✅ NUEVA: Cambio de plan
+        if row.get("ratio_cambio_plan", 1) < 0.8:
+            factores.append(f"Bajó de plan recientemente (ratio {row['ratio_cambio_plan']:.2f})")
         
         # Actividad baja
         if row["ratio_actividad_reciente"] < 0.3:
@@ -287,6 +414,10 @@ class PredecirChurn:
         # Pagos puntuales bajos
         if row["porcentaje_pagos_puntuales"] < 30:
             factores.append(f"Pocos pagos puntuales ({row['porcentaje_pagos_puntuales']:.0f}%)")
+        
+        # ✅ NUEVA: Presión económica
+        if row.get("presion_economica_relativa", 0) > 2:
+            factores.append(f"Presión económica alta ({row['presion_economica_relativa']:.1f}x salario mínimo)")
         
         return factores if factores else ["Sin factores críticos identificados"]
     
