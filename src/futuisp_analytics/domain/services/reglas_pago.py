@@ -36,3 +36,20 @@ def periodo_por_dias(dias: int, corte: int | None) -> PeriodoPago:
     if dias <= DIA_LIMITE_CRITICO:
         return PeriodoPago.CRITICO
     return PeriodoPago.PENDIENTE
+
+
+def puntos_ponderados(
+    optimas: int, aceptables: int, criticas: int, pendientes: int
+) -> int:
+    """Suma de puntos de las facturas según PESOS."""
+    return (
+        optimas * PESOS[PeriodoPago.OPTIMO]
+        + aceptables * PESOS[PeriodoPago.ACEPTABLE]
+        + criticas * PESOS[PeriodoPago.CRITICO]
+        + pendientes * PESOS[PeriodoPago.PENDIENTE]
+    )
+
+
+def score_centesimas(puntos: int, total: int) -> int:
+    """Score en centésimas, redondeo half-up con aritmética entera (total > 0)."""
+    return (puntos * 200 + total) // (2 * total)

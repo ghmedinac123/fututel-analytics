@@ -1,11 +1,11 @@
 # domain/services/score_calculator.py
 """Servicio de dominio para cálculo de scores."""
 from futuisp_analytics.domain.services.reglas_pago import (
-    PESOS,
     RIESGO_MINIMO,
     UMBRALES_RIESGO,
+    puntos_ponderados,
+    score_centesimas,
 )
-from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
 
 
 class ScoreCalculator:
@@ -43,14 +43,13 @@ class ScoreCalculator:
         if total_facturas == 0:
             return 0.0
         
-        puntos = (
-            facturas_optimas * PESOS[PeriodoPago.OPTIMO]
-            + facturas_aceptables * PESOS[PeriodoPago.ACEPTABLE]
-            + facturas_criticas * PESOS[PeriodoPago.CRITICO]
-            + facturas_pendientes * PESOS[PeriodoPago.PENDIENTE]
+        puntos = puntos_ponderados(
+            facturas_optimas,
+            facturas_aceptables,
+            facturas_criticas,
+            facturas_pendientes,
         )
-        
-        return round(puntos / total_facturas, 2)
+        return score_centesimas(puntos, total_facturas) / 100
     
     @staticmethod
     def calcular_nivel_riesgo(
