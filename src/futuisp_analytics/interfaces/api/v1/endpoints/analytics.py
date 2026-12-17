@@ -229,6 +229,22 @@ async def obtener_top_usuarios_endpoint(
     }
 
 
+def _ranking_use_case(session: AsyncSession):
+    from futuisp_analytics.application.use_cases.obtener_ranking_global import (
+        ObtenerRankingGlobal,
+    )
+    from futuisp_analytics.infrastructure.config.settings import get_settings
+    from futuisp_analytics.infrastructure.database.repositories.ranking_repository_impl import (
+        RankingRepositoryImpl,
+    )
+
+    return ObtenerRankingGlobal(
+        RankingRepositoryImpl(session),
+        redis_cache,
+        get_settings().score_umbral_minimo_facturas,
+    )
+
+
 @router.get("/global-ranking")
 async def obtener_ranking_global_endpoint(
     pagina: int = Query(1, ge=1, description="Número de página"),
@@ -268,41 +284,15 @@ async def obtener_ranking_global_endpoint(
 ```
     """
     
-    # Import del caso de uso
-    from futuisp_analytics.application.use_cases.obtener_ranking_global import (
-        ObtenerRankingGlobal
-    )
-    
-    # Cache key
-    key = cache_key(
-        "ranking", pagina, por_pagina, orden,
-        buscar or "all", nivel_riesgo or "all",
-        fecha_inicio, fecha_fin,
-        solo_estandar=solo_estandar,
-    )
-    
-    cached = await redis_cache.get(key)
-    if cached:
-        return cached
-    
-    # Ejecutar caso de uso
-    use_case = ObtenerRankingGlobal(session)
-    
-    resultado = await use_case.execute(
+    use_case = _ranking_use_case(session)
+    return await use_case.execute(
         pagina=pagina,
         por_pagina=por_pagina,
         orden=orden,
         buscar=buscar,
         nivel_riesgo=nivel_riesgo,
-        fecha_inicio=fecha_inicio,
-        fecha_fin=fecha_fin,
         solo_estandar=solo_estandar,
     )
-    
-    # Guardar en caché (5 minutos)
-    await redis_cache.set(key, resultado, ttl=300)
-    
-    return resultado
 
 
 
@@ -331,43 +321,4 @@ async def obtener_estadisticas_globales(
         "facturas_morosas": 146000
     }
     """
-    from futuisp_analytics.application.use_cases.obtener_ranking_global import ObtenerRankingGlobal
-    
-    # Cache key
-    key = cache_key("global", "stats", solo_estandar=solo_estandar)
-    cached = await redis_cache.get(key)
-    if cached:
-        return cached
-    
-    # Obtener TODOS los usuarios (sin paginación)
-    use_case = ObtenerRankingGlobal(session)
-    resultado = await use_case.execute(
-        pagina=1,
-        por_pagina=999999,  # Número grande
-        orden="peor",
-        sin_limite=True,  # ✅ CLAVE
-        solo_estandar=solo_estandar,
-    )
-    
-    usuarios = resultado['usuarios']
-    
-    # Calcular estadísticas agregadas
-    stats = {
-        "solo_estandar": solo_estandar,
-        "total_usuarios": len(usuarios),
-        "por_nivel_riesgo": {
-            "CRITICO": sum(1 for u in usuarios if u['nivel_riesgo'] == 'CRITICO'),
-            "ALTO": sum(1 for u in usuarios if u['nivel_riesgo'] == 'ALTO'),
-            "MEDIO": sum(1 for u in usuarios if u['nivel_riesgo'] == 'MEDIO'),
-            "BAJO": sum(1 for u in usuarios if u['nivel_riesgo'] == 'BAJO'),
-        },
-        "score_promedio_general": round(sum(u['score'] for u in usuarios) / len(usuarios), 1) if usuarios else 0,
-        "facturas_totales": sum(u['total_facturas'] for u in usuarios),
-        "facturas_puntuales": sum(u['facturas_puntuales'] for u in usuarios),
-        "facturas_morosas": sum(u['facturas_morosas'] for u in usuarios),
-    }
-    
-    # Cache 10 minutos
-    await redis_cache.set(key, stats, ttl=600)
-    
-    return stats
+    return await _ranking_use_case(session).estadisticas(solo_estandar)

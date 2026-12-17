@@ -1,31 +1,62 @@
-# application/use_cases/obtener_ranking_global.py
-"""Caso de uso: Obtener ranking global de usuarios con paginación."""
-from datetime import date
-from typing import Dict, Any
-from sqlalchemy.ext.asyncio import AsyncSession
-import polars as pl
+"""Caso de uso: ranking global de usuarios servido desde un snapshot cacheado."""
+import asyncio
+from typing import Any, Dict
+
+from futuisp_analytics.application.ports.cache import CachePort
 from futuisp_analytics.application.ports.ranking_repository import RankingRepository
 from futuisp_analytics.application.services.scoring_polars import agregar_score
-from futuisp_analytics.infrastructure.config.settings import get_settings
-from futuisp_analytics.infrastructure.database.repositories.ranking_repository_impl import (
-    RankingRepositoryImpl,
-)
 
 _COLUMNAS_SALIDA = [
     "usuario_id", "nombre", "cedula", "telefono", "correo", "direccion", "estado",
     "score", "nivel_riesgo", "total_facturas", "facturas_puntuales",
     "facturas_morosas", "dias_mora_promedio",
 ]
+_TTL_SNAPSHOT = 300
+_MAX_POR_PAGINA = 100
+_NIVELES = ("CRITICO", "ALTO", "MEDIO", "BAJO")
+
+_locks: dict[str, asyncio.Lock] = {}
+
+
+def clave_snapshot(buscar: str | None, solo_estandar: bool) -> str:
+    return f"ranking:snapshot:{buscar or 'all'}:std{1 if solo_estandar else 0}"
+
 
 class ObtenerRankingGlobal:
-    """Obtiene ranking global de usuarios con filtros y paginación."""
-    
-    def __init__(self, session: AsyncSession, repo: RankingRepository | None = None):
-        self.session = session
-        self.settings = get_settings()
-        self.repo = repo or RankingRepositoryImpl(session)
-    
-    # ✅ CORRECCIÓN: Estos métodos van al nivel de la CLASE, no dentro de __init__
+    """Ranking paginado y estadísticas globales sobre un snapshot cacheado."""
+
+    def __init__(self, repo: RankingRepository, cache: CachePort, umbral_minimo: int):
+        self.repo = repo
+        self.cache = cache
+        self.umbral_minimo = umbral_minimo
+
+    async def snapshot(self, buscar: str | None, solo_estandar: bool) -> list[dict]:
+        """Usuarios con score, ordenados de peor a mejor (score asc, id asc)."""
+        key = clave_snapshot(buscar, solo_estandar)
+        cached = await self.cache.get(key)
+        if cached is not None:
+            return cached
+
+        lock = _locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            cached = await self.cache.get(key)
+            if cached is not None:
+                return cached
+            df = await self.repo.obtener_contadores(
+                buscar, solo_estandar, self.umbral_minimo
+            )
+            if df.height == 0:
+                filas: list[dict] = []
+            else:
+                filas = (
+                    agregar_score(df, self.umbral_minimo)
+                    .select(_COLUMNAS_SALIDA)
+                    .sort(["score", "usuario_id"])
+                    .to_dicts()
+                )
+            await self.cache.set(key, filas, ttl=_TTL_SNAPSHOT)
+            return filas
+
     async def execute(
         self,
         pagina: int = 1,
@@ -33,79 +64,47 @@ class ObtenerRankingGlobal:
         orden: str = "peor",
         buscar: str | None = None,
         nivel_riesgo: str | None = None,
-        fecha_inicio: date | None = None,
-        fecha_fin: date | None = None,
-        sin_limite: bool = False,  # ✅ NUEVO PARÁMETRO
         solo_estandar: bool = True,
     ) -> Dict[str, Any]:
-        """Ejecuta el caso de uso."""
-        
-        # Validaciones
         pagina = max(1, pagina)
-    
-        # ✅ SI sin_limite=True, no aplicar el límite de 100
-        if sin_limite:
-            # Para estadísticas globales, sin restricción
-            pass  
-        else:
-            # Para paginación normal, límite de 100
-            por_pagina = min(100, max(1, por_pagina))
-        
-        # ✅ Obtener contadores de facturas por categoría
-        df_usuarios = await self.repo.obtener_contadores(
-            buscar, solo_estandar, self.settings.score_umbral_minimo_facturas
-        )
-        
-        filtros = {
-            "buscar": buscar,
-            "nivel_riesgo": nivel_riesgo,
-            "fecha_inicio": str(fecha_inicio) if fecha_inicio else None,
-            "fecha_fin": str(fecha_fin) if fecha_fin else None,
-            "solo_estandar": solo_estandar,
-        }
+        por_pagina = min(_MAX_POR_PAGINA, max(1, por_pagina))
+        filas = await self.snapshot(buscar, solo_estandar)
 
-        if df_usuarios.height == 0:
-            return {
-                "pagina": pagina,
-                "por_pagina": por_pagina,
-                "total_usuarios": 0,
-                "total_paginas": 0,
-                "orden": orden,
-                "filtros": filtros,
-                "usuarios": [],
-            }
-        
-        # ✅ CALCULAR SCORES CON DOMAIN SERVICE
-        df_usuarios = agregar_score(
-            df_usuarios, self.settings.score_umbral_minimo_facturas
-        ).select(_COLUMNAS_SALIDA)
-        
-        # Filtrar por nivel de riesgo
         if nivel_riesgo:
-            df_usuarios = df_usuarios.filter(
-                pl.col("nivel_riesgo") == nivel_riesgo.upper()
-            )
-        
-        # Ordenar
-        df_usuarios = df_usuarios.sort(
-            "score",
-            descending=(orden == "mejor")
-        )
-        
-        # Paginar
-        total = df_usuarios.height
+            nivel = nivel_riesgo.upper()
+            filas = [u for u in filas if u["nivel_riesgo"] == nivel]
+        if orden == "mejor":
+            filas = sorted(filas, key=lambda u: (-u["score"], u["usuario_id"]))
+
+        total = len(filas)
         inicio = (pagina - 1) * por_pagina
-        df_pagina = df_usuarios.slice(inicio, por_pagina)
-        
-        # Convertir a lista de dicts
-        usuarios_list = df_pagina.to_dicts()
-        
         return {
             "pagina": pagina,
             "por_pagina": por_pagina,
             "total_usuarios": total,
             "total_paginas": (total + por_pagina - 1) // por_pagina,
             "orden": orden,
-            "filtros": filtros,
-            "usuarios": usuarios_list,
+            "filtros": {
+                "buscar": buscar,
+                "nivel_riesgo": nivel_riesgo,
+                "solo_estandar": solo_estandar,
+            },
+            "usuarios": filas[inicio:inicio + por_pagina],
+        }
+
+    async def estadisticas(self, solo_estandar: bool) -> Dict[str, Any]:
+        usuarios = await self.snapshot(None, solo_estandar)
+        return {
+            "solo_estandar": solo_estandar,
+            "total_usuarios": len(usuarios),
+            "por_nivel_riesgo": {
+                n: sum(1 for u in usuarios if u["nivel_riesgo"] == n) for n in _NIVELES
+            },
+            "score_promedio_general": (
+                round(sum(u["score"] for u in usuarios) / len(usuarios), 1)
+                if usuarios else 0
+            ),
+            "facturas_totales": sum(u["total_facturas"] for u in usuarios),
+            "facturas_puntuales": sum(u["facturas_puntuales"] for u in usuarios),
+            "facturas_morosas": sum(u["facturas_morosas"] for u in usuarios),
         }
