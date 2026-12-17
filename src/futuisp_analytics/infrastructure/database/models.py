@@ -73,10 +73,19 @@ class TblAvisoUser(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     cliente: Mapped[int] = mapped_column(Integer, ForeignKey("usuarios.id"))
     corteautomatico: Mapped[int] = mapped_column(Integer)
+    diapago: Mapped[int] = mapped_column(Integer)
     zona: Mapped[int] = mapped_column(Integer)
     
     # Relaciones
     usuario: Mapped["Usuario"] = relationship(back_populates="aviso")
+
+
+class Credito(Base):
+    """Crédito (promesa de pago) otorgado a un cliente."""
+    __tablename__ = "credito"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    idcliente: Mapped[int] = mapped_column(Integer)
 
 
 class Login(Base):

@@ -12,7 +12,7 @@ class ObtenerAnalisisAnual:
     def __init__(self, factura_repo: FacturaRepository):
         self.factura_repo = factura_repo
     
-    async def execute(self, año: int, zona_id: int | None = None) -> dict:
+    async def execute(self, año: int, zona_id: int | None = None, solo_estandar: bool = True) -> dict:
         """
         Ejecuta análisis mensual de todo el año.
         
@@ -29,6 +29,7 @@ class ObtenerAnalisisAnual:
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin,
             zona_id=zona_id,
+            solo_estandar=solo_estandar,
         )
         
         # Agrupar por mes

@@ -10,6 +10,7 @@ class PeriodoPago(str, Enum):
     CRITICO = "CRITICO"  # Pago después del corte
     PENDIENTE = "PENDIENTE"  # Sin pago aún
     SIN_PAGO = "SIN_PAGO"  # Sin registro de pago
+    EN_PLAZO = "EN_PLAZO"  # Factura sin pagar dentro del plazo
     
     @property
     def descripcion(self) -> str:
@@ -20,6 +21,7 @@ class PeriodoPago(str, Enum):
             self.CRITICO: "Pago tardío o suspendido",
             self.PENDIENTE: "Factura no pagada",
             self.SIN_PAGO: "Sin registro de pago",
+            self.EN_PLAZO: "Factura sin pagar dentro del plazo",
         }
         return descripciones[self]
     
@@ -32,5 +34,6 @@ class PeriodoPago(str, Enum):
             self.CRITICO: 40,
             self.PENDIENTE: 0,
             self.SIN_PAGO: 0,
+            self.EN_PLAZO: 0,
         }
         return porcentajes[self]

@@ -31,7 +31,8 @@ class EntrenarModeloChurn:
         min_facturas: int = 6,
         test_size: float = 0.2,
         use_optuna: bool = False,  # ✅ NUEVO
-        n_trials: int = 50  # ✅ NUEVO
+        n_trials: int = 50,  # ✅ NUEVO
+        solo_estandar: bool = True
     ) -> Dict:
         """
         Ejecuta entrenamiento completo del modelo.
@@ -60,7 +61,8 @@ class EntrenarModeloChurn:
             
             df_training = await self.feature_extractor.extract_training_data(
                 meses_historicos=meses_historicos,
-                min_facturas=min_facturas
+                min_facturas=min_facturas,
+                solo_estandar=solo_estandar
             )
             
             if df_training.height == 0:
@@ -89,6 +91,7 @@ class EntrenarModeloChurn:
             logger.info("\n[3/4] GUARDANDO MODELO")
             logger.info("-" * 80)
             
+            metrics["solo_estandar"] = solo_estandar
             model_path = self.storage.save_model(
                 model=self.trainer.model,
                 feature_names=feature_names,
@@ -141,6 +144,7 @@ class EntrenarModeloChurn:
                     "samples_train": metrics["samples_train"],
                     "samples_test": metrics["samples_test"],
                     "churn_rate": metrics["churn_rate"],
+                    "solo_estandar": solo_estandar,
                 },
                 "top_features": [
                     {

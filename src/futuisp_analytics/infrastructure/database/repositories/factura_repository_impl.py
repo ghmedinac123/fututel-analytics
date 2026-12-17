@@ -12,6 +12,9 @@ from futuisp_analytics.infrastructure.database.models import (
     TblAvisoUser,
     Operacion,
 )
+from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import (
+    condicion_estandar_orm,
+)
 from futuisp_analytics.domain.services.periodo_clasificador import PeriodoClasificador
 from futuisp_analytics.infrastructure.config.settings import get_settings  # ✅ NUEVO IMPORT
 class FacturaRepositoryImpl(FacturaRepository):
@@ -26,6 +29,7 @@ class FacturaRepositoryImpl(FacturaRepository):
         fecha_inicio: date,
         fecha_fin: date,
         zona_id: int | None = None,
+        solo_estandar: bool = True,
     ) -> list[AnalisisPago]:
         """Obtiene análisis detallado de pagos."""
         
@@ -72,6 +76,9 @@ class FacturaRepositoryImpl(FacturaRepository):
         if zona_id is not None:
             query = query.where(TblAvisoUser.zona == zona_id)
         
+        if solo_estandar:
+            query = query.where(condicion_estandar_orm())
+        
         result = await self.session.execute(query)
         rows = result.all()
         
@@ -117,10 +124,13 @@ class FacturaRepositoryImpl(FacturaRepository):
         fecha_inicio: date,
         fecha_fin: date,
         zona_id: int | None = None,
+        solo_estandar: bool = True,
     ) -> dict:
         """Obtiene métricas agregadas por período de pago."""
         
-        analisis_list = await self.obtener_analisis_mes(fecha_inicio, fecha_fin, zona_id)
+        analisis_list = await self.obtener_analisis_mes(
+            fecha_inicio, fecha_fin, zona_id, solo_estandar=solo_estandar
+        )
         
         metricas_por_periodo = {}
         total_facturas = len(analisis_list)
@@ -152,6 +162,7 @@ class FacturaRepositoryImpl(FacturaRepository):
         usuario_id: int,
         fecha_inicio: date | None = None,  # Mantener firma pero no usar
         fecha_fin: date | None = None,      # Mantener firma pero no usar
+        solo_estandar: bool = True,
     ) -> list[AnalisisPago]:
         """Obtiene historial completo de un usuario."""
         
@@ -189,7 +200,8 @@ class FacturaRepositoryImpl(FacturaRepository):
             .where(Factura.total > 0)
         )
         
-        # ✅ SIN FILTROS DE FECHA - Todas las facturas históricas
+        if solo_estandar:
+            query = query.where(condicion_estandar_orm())
         
         query = query.order_by(Factura.emitido.desc())
         
@@ -239,13 +251,18 @@ class FacturaRepositoryImpl(FacturaRepository):
         fecha_fin: date,
         limite: int = 100,
         orden: str = "mejor",
+        solo_estandar: bool = True,
     ) -> list[dict]:
         """Obtiene ranking de usuarios por score."""
         
-        analisis_list = await self.obtener_analisis_mes(fecha_inicio, fecha_fin)
+        analisis_list = await self.obtener_analisis_mes(
+            fecha_inicio, fecha_fin, solo_estandar=solo_estandar
+        )
         
         usuarios_scores = {}
         for analisis in analisis_list:
+            if analisis.periodo_pago == PeriodoPago.EN_PLAZO:
+                continue  # Aún dentro de plazo: no entra al score
             uid = analisis.cliente_id
             if uid not in usuarios_scores:
                 usuarios_scores[uid] = {

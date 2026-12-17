@@ -19,6 +19,16 @@ from futuisp_analytics.interfaces.api.v1.schemas import MetricasMesResponse
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
+SOLO_ESTANDAR_DESC = (
+    "Solo clientes con plantilla por defecto (corte día 17) y sin promesa de pago"
+)
+
+
+def cache_key(prefijo: str, *partes, solo_estandar: bool) -> str:
+    """Construye la clave de caché incluyendo el flag solo_estandar."""
+    base = ":".join([prefijo, *(str(p) for p in partes)])
+    return f"{base}:{'std1' if solo_estandar else 'std0'}"
+
 
 @router.get("/payment-behavior", response_model=MetricasMesResponse)
 async def obtener_comportamiento_pagos(
@@ -36,6 +46,7 @@ async def obtener_comportamiento_pagos(
         None,
         description="ID de zona (opcional)"
     ),
+    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -49,10 +60,13 @@ async def obtener_comportamiento_pagos(
     """
     
     # Generar cache key
-    cache_key = f"metricas:{fecha_inicio}:{fecha_fin}:{zona_id or 'all'}"
+    key = cache_key(
+        "metricas", fecha_inicio, fecha_fin, zona_id or "all",
+        solo_estandar=solo_estandar,
+    )
     
     # Intentar obtener de caché
-    cached = await redis_cache.get(cache_key)
+    cached = await redis_cache.get(key)
     if cached:
         return MetricasMesResponse(**cached)
     
@@ -64,10 +78,11 @@ async def obtener_comportamiento_pagos(
         fecha_inicio=fecha_inicio,
         fecha_fin=fecha_fin,
         zona_id=zona_id,
+        solo_estandar=solo_estandar,
     )
     
     # Guardar en caché
-    await redis_cache.set(cache_key, resultado, ttl=300)
+    await redis_cache.set(key, resultado, ttl=300)
     
     return MetricasMesResponse(**resultado)
 
@@ -93,6 +108,7 @@ async def limpiar_cache(
 @router.get("/user/{usuario_id}/history")
 async def obtener_historial_usuario_endpoint(
     usuario_id: int,
+    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -108,8 +124,10 @@ async def obtener_historial_usuario_endpoint(
     """
     
     # Cache key sin fechas
-    cache_key = f"user:{usuario_id}:history:complete"
-    cached = await redis_cache.get(cache_key)
+    key = cache_key(
+        "user", usuario_id, "history", "complete", solo_estandar=solo_estandar
+    )
+    cached = await redis_cache.get(key)
     if cached:
         return cached
     
@@ -118,10 +136,12 @@ async def obtener_historial_usuario_endpoint(
     use_case = ObtenerHistorialUsuario(repo)
     
     # ✅ Solo pasar usuario_id
-    resultado = await use_case.execute(usuario_id=usuario_id)
+    resultado = await use_case.execute(
+        usuario_id=usuario_id, solo_estandar=solo_estandar
+    )
     
     # Guardar en caché (10 minutos)
-    await redis_cache.set(cache_key, resultado, ttl=600)
+    await redis_cache.set(key, resultado, ttl=600)
     
     return resultado
 
@@ -130,6 +150,7 @@ async def obtener_historial_usuario_endpoint(
 async def obtener_analisis_anual_endpoint(
     año: int = Path(..., ge=2020, le=2030, description="Año a analizar"),
     zona_id: int | None = Query(None, description="Filtrar por zona"),
+    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -142,8 +163,8 @@ async def obtener_analisis_anual_endpoint(
     """
     
     # Cache key
-    cache_key = f"annual:{año}:{zona_id or 'all'}"
-    cached = await redis_cache.get(cache_key)
+    key = cache_key("annual", año, zona_id or "all", solo_estandar=solo_estandar)
+    cached = await redis_cache.get(key)
     if cached:
         return cached
     
@@ -151,10 +172,12 @@ async def obtener_analisis_anual_endpoint(
     repo = FacturaRepositoryImpl(session)
     use_case = ObtenerAnalisisAnual(repo)
     
-    resultado = await use_case.execute(año=año, zona_id=zona_id)
+    resultado = await use_case.execute(
+        año=año, zona_id=zona_id, solo_estandar=solo_estandar
+    )
     
     # Guardar en caché (30 minutos - datos históricos)
-    await redis_cache.set(cache_key, resultado, ttl=1800)
+    await redis_cache.set(key, resultado, ttl=1800)
     
     return resultado
 
@@ -165,6 +188,7 @@ async def obtener_top_usuarios_endpoint(
     fecha_fin: date = Query(..., description="Fecha fin"),
     limite: int = Query(100, ge=1, le=1000, description="Cantidad de usuarios"),
     orden: str = Query("mejor", regex="^(mejor|peor)$", description="Ordenar por mejor o peor"),
+    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -176,8 +200,10 @@ async def obtener_top_usuarios_endpoint(
     """
     
     # Cache key
-    cache_key = f"top:{fecha_inicio}:{fecha_fin}:{limite}:{orden}"
-    cached = await redis_cache.get(cache_key)
+    key = cache_key(
+        "top", fecha_inicio, fecha_fin, limite, orden, solo_estandar=solo_estandar
+    )
+    cached = await redis_cache.get(key)
     if cached:
         return cached
     
@@ -188,14 +214,16 @@ async def obtener_top_usuarios_endpoint(
         fecha_fin=fecha_fin,
         limite=limite,
         orden=orden,
+        solo_estandar=solo_estandar,
     )
     
     # Caché 5 minutos
-    await redis_cache.set(cache_key, resultado, ttl=300)
+    await redis_cache.set(key, resultado, ttl=300)
     
     return {
         "periodo": f"{fecha_inicio} a {fecha_fin}",
         "orden": orden,
+        "solo_estandar": solo_estandar,
         "total_usuarios": len(resultado),
         "usuarios": resultado,
     }
@@ -218,6 +246,7 @@ async def obtener_ranking_global_endpoint(
     ),
     fecha_inicio: date | None = Query(None, description="Fecha inicio análisis"),
     fecha_fin: date | None = Query(None, description="Fecha fin análisis"),
+    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -245,13 +274,14 @@ async def obtener_ranking_global_endpoint(
     )
     
     # Cache key
-    cache_key = (
-        f"ranking:{pagina}:{por_pagina}:{orden}:"
-        f"{buscar or 'all'}:{nivel_riesgo or 'all'}:"
-        f"{fecha_inicio}:{fecha_fin}"
+    key = cache_key(
+        "ranking", pagina, por_pagina, orden,
+        buscar or "all", nivel_riesgo or "all",
+        fecha_inicio, fecha_fin,
+        solo_estandar=solo_estandar,
     )
     
-    cached = await redis_cache.get(cache_key)
+    cached = await redis_cache.get(key)
     if cached:
         return cached
     
@@ -266,10 +296,11 @@ async def obtener_ranking_global_endpoint(
         nivel_riesgo=nivel_riesgo,
         fecha_inicio=fecha_inicio,
         fecha_fin=fecha_fin,
+        solo_estandar=solo_estandar,
     )
     
     # Guardar en caché (5 minutos)
-    await redis_cache.set(cache_key, resultado, ttl=300)
+    await redis_cache.set(key, resultado, ttl=300)
     
     return resultado
 
@@ -277,6 +308,7 @@ async def obtener_ranking_global_endpoint(
 
 @router.get("/global-stats")
 async def obtener_estadisticas_globales(
+    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -302,8 +334,8 @@ async def obtener_estadisticas_globales(
     from futuisp_analytics.application.use_cases.obtener_ranking_global import ObtenerRankingGlobal
     
     # Cache key
-    cache_key = "global:stats"
-    cached = await redis_cache.get(cache_key)
+    key = cache_key("global", "stats", solo_estandar=solo_estandar)
+    cached = await redis_cache.get(key)
     if cached:
         return cached
     
@@ -313,13 +345,15 @@ async def obtener_estadisticas_globales(
         pagina=1,
         por_pagina=999999,  # Número grande
         orden="peor",
-        sin_limite=True  # ✅ CLAVE
+        sin_limite=True,  # ✅ CLAVE
+        solo_estandar=solo_estandar,
     )
     
     usuarios = resultado['usuarios']
     
     # Calcular estadísticas agregadas
     stats = {
+        "solo_estandar": solo_estandar,
         "total_usuarios": len(usuarios),
         "por_nivel_riesgo": {
             "CRITICO": sum(1 for u in usuarios if u['nivel_riesgo'] == 'CRITICO'),
@@ -334,6 +368,6 @@ async def obtener_estadisticas_globales(
     }
     
     # Cache 10 minutos
-    await redis_cache.set(cache_key, stats, ttl=600)
+    await redis_cache.set(key, stats, ttl=600)
     
     return stats

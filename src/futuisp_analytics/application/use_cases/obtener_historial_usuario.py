@@ -11,7 +11,7 @@ class ObtenerHistorialUsuario:
         self.factura_repo = factura_repo
         self.settings = get_settings()  # ✅ NUEVO
     
-    async def execute(self, usuario_id: int) -> dict:
+    async def execute(self, usuario_id: int, solo_estandar: bool = True) -> dict:
         """
         ✅ CORREGIDO: Analiza TODAS las facturas históricas del usuario.
         El score refleja el comportamiento histórico completo.
@@ -22,12 +22,19 @@ class ObtenerHistorialUsuario:
             usuario_id=usuario_id,
             fecha_inicio=None,  # ✅ Siempre None
             fecha_fin=None,     # ✅ Siempre None
+            solo_estandar=solo_estandar,
         )
         
         if not analisis_list:
+            mensaje = (
+                "Cliente no estándar (fecha de pago especial o promesa de pago) o sin facturas. "
+                "Use solo_estandar=false para verlo."
+                if solo_estandar
+                else "No se encontraron facturas para este usuario"
+            )
             return {
                 "usuario_id": usuario_id,
-                "mensaje": "No se encontraron facturas para este usuario",
+                "mensaje": mensaje,
                 "score": None,
             }
         
@@ -38,7 +45,7 @@ class ObtenerHistorialUsuario:
         
         # Calcular score sobre TODAS las facturas
         score = ScoreCliente(
-            total_facturas=len(analisis_list),
+            total_facturas=len(analisis_list) - contadores[PeriodoPago.EN_PLAZO],
             facturas_optimas=contadores[PeriodoPago.OPTIMO],
             facturas_aceptables=contadores[PeriodoPago.ACEPTABLE],
             facturas_criticas=contadores[PeriodoPago.CRITICO],
@@ -77,6 +84,7 @@ class ObtenerHistorialUsuario:
                     "ACEPTABLE": contadores[PeriodoPago.ACEPTABLE],
                     "CRITICO": contadores[PeriodoPago.CRITICO],
                     "PENDIENTE": contadores[PeriodoPago.PENDIENTE],
+                    "EN_PLAZO": contadores[PeriodoPago.EN_PLAZO],
                 },
             },
             "facturas_por_mes": facturas_por_mes,

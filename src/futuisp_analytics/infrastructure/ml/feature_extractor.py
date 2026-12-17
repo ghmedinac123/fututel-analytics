@@ -7,7 +7,8 @@ from typing import Optional
 import polars as pl
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
-from futuisp_analytics.infrastructure.config.settings import get_settings 
+from futuisp_analytics.infrastructure.config.settings import get_settings
+from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import filtro_estandar_sql 
 from futuisp_analytics.infrastructure.config.logging import logger
 
 
@@ -21,7 +22,8 @@ class ChurnFeatureExtractor:
     async def extract_training_data(
         self, 
         meses_historicos: int = 24,
-        min_facturas: int = 6
+        min_facturas: int = 6,
+        solo_estandar: bool = True
     ) -> pl.DataFrame:
         """Extrae dataset completo para entrenamiento."""
         logger.info(
@@ -29,7 +31,7 @@ class ChurnFeatureExtractor:
             f"mínimo {min_facturas} facturas"
         )
         
-        query = self._build_training_query(meses_historicos, min_facturas)
+        query = self._build_training_query(meses_historicos, min_facturas, solo_estandar)
         
         result = await self.session.execute(text(query))
         rows = result.fetchall()
@@ -64,11 +66,13 @@ class ChurnFeatureExtractor:
         
         return df
     
-    async def extract_active_users_features(self, batch_size: int = 1000) -> pl.DataFrame:
+    async def extract_active_users_features(
+        self, batch_size: int = 1000, solo_estandar: bool = True
+    ) -> pl.DataFrame:
         """Extrae features de usuarios ACTIVOS con umbral mínimo."""
         logger.info("Extrayendo features de usuarios ACTIVOS")
         
-        query = self._build_active_users_query()
+        query = self._build_active_users_query(solo_estandar)
         
         result = await self.session.execute(text(query))
         rows = result.fetchall()
@@ -81,7 +85,9 @@ class ChurnFeatureExtractor:
         
         return df
     
-    def _build_training_query(self, meses: int, min_facturas: int) -> str:
+    def _build_training_query(
+        self, meses: int, min_facturas: int, solo_estandar: bool = True
+    ) -> str:
         """
         ✅ CORREGIDO: Query sin data leakage + nuevas features + vencimientos.
         
@@ -90,6 +96,9 @@ class ChurnFeatureExtractor:
         2. monto_ultima_factura para detectar cambios de plan
         3. ✅ NUEVO: dias_hasta_vencimiento y facturas_vencidas para mora real
         """
+        filtro_estandar = (
+            f"AND {filtro_estandar_sql('u', 'a')}" if solo_estandar else ""
+        )
         return f"""
         SELECT 
             u.id as usuario_id,
@@ -419,6 +428,7 @@ class ChurnFeatureExtractor:
         WHERE f.emitido >= DATE_SUB(CURDATE(), INTERVAL {meses} MONTH)
         AND u.estado IN ('ACTIVO', 'RETIRADO', 'SUSPENDIDO')
         AND (a.fecha_retirado IS NULL OR a.fecha_retirado != '0000-00-00')
+        {filtro_estandar}
         GROUP BY u.id
         HAVING total_facturas >= {min_facturas}
         AND promedio_monto_factura > 0
@@ -428,17 +438,17 @@ class ChurnFeatureExtractor:
     
     def _build_user_query(self, usuario_id: int) -> str:
         """Query para usuario específico."""
-        base_query = self._build_training_query(12, 1)
+        base_query = self._build_training_query(12, 1, solo_estandar=False)
         return base_query.replace(
             "WHERE f.emitido",
             f"WHERE u.id = {usuario_id} AND f.emitido"
         ).replace("AND u.estado IN", "-- AND u.estado IN")
     
-    def _build_active_users_query(self) -> str:
+    def _build_active_users_query(self, solo_estandar: bool = True) -> str:
         """Query para usuarios ACTIVOS con umbral mínimo de facturas."""
         umbral = self.settings.score_umbral_minimo_facturas
         
-        base_query = self._build_training_query(12, 1)
+        base_query = self._build_training_query(12, 1, solo_estandar)
         
         query_modificada = base_query.replace(
             "AND u.estado IN ('ACTIVO', 'RETIRADO', 'SUSPENDIDO')",
@@ -453,11 +463,26 @@ class ChurnFeatureExtractor:
     def _process_features(self, df: pl.DataFrame) -> pl.DataFrame:
         """
         Procesa features con LAZY EXECUTION de Polars.
-        ✅ INCLUYE NUEVAS FEATURES AVANZADAS + VENCIMIENTOS
+        ✅ CORREGIDO: Cast a Float64 para evitar división por cero con Decimals
         """
         logger.info("Procesando features con Polars LazyFrame...")
         
         df_lazy = df.lazy()
+        
+        # ✅ PRIMERO: Castear TODAS las columnas numéricas a Float64
+        numeric_columns = [
+            "deuda_total", "promedio_dias_pago", "max_dias_pago", "std_dias_pago",
+            "dias_ultima_factura", "dias_desde_ultimo_pago", "antiguedad_meses",
+            "corteautomatico", "variacion_monto_facturas", "promedio_monto_factura",
+            "monto_maximo_factura", "monto_minimo_factura", "monto_ultima_factura",
+            "dias_pago_ultimos_3m", "dias_pago_3m_anteriores", "dias_hasta_vencimiento"
+        ]
+        
+        for col in numeric_columns:
+            if col in df.columns:
+                df_lazy = df_lazy.with_columns([
+                    pl.col(col).cast(pl.Float64).fill_null(0).alias(col)
+                ])
         
         # Safe columns (evitar división por cero)
         df_lazy = df_lazy.with_columns([
@@ -467,129 +492,114 @@ class ChurnFeatureExtractor:
             .alias("promedio_monto_factura_safe"),
             
             pl.when(pl.col("total_facturas") == 0)
-            .then(pl.lit(1))
-            .otherwise(pl.col("total_facturas"))
+            .then(pl.lit(1.0))
+            .otherwise(pl.col("total_facturas").cast(pl.Float64))
             .alias("total_facturas_safe"),
             
-            pl.when(pl.col("monto_ultima_factura").is_null())
+            pl.when(pl.col("monto_ultima_factura") == 0)
             .then(pl.col("promedio_monto_factura"))
             .otherwise(pl.col("monto_ultima_factura"))
             .alias("monto_ultima_factura_safe"),
             
-            # Safe para facturas_pendientes
             pl.when(pl.col("facturas_pendientes") == 0)
-            .then(pl.lit(1))
-            .otherwise(pl.col("facturas_pendientes"))
+            .then(pl.lit(1.0))
+            .otherwise(pl.col("facturas_pendientes").cast(pl.Float64))
             .alias("facturas_pendientes_safe"),
+
+            pl.when(pl.col("corteautomatico") == 0)
+            .then(pl.lit(1.0))
+            .otherwise(pl.col("corteautomatico"))
+            .alias("corteautomatico_safe"),
+            
+            pl.when(pl.col("facturas_ultimos_3m") == 0)
+            .then(pl.lit(1.0))
+            .otherwise(pl.col("facturas_ultimos_3m").cast(pl.Float64))
+            .alias("facturas_ultimos_3m_safe"),
         ])
         
-        # Features derivadas + NUEVAS
+        # Features derivadas
         df_lazy = df_lazy.with_columns([
-            # Tendencia de pago
             (pl.col("dias_pago_ultimos_3m") - pl.col("dias_pago_3m_anteriores"))
                 .fill_null(0)
                 .alias("tendencia_pago"),
             
-            # Porcentaje pagos puntuales
-            ((pl.col("pagos_puntuales_count") / pl.col("total_facturas_safe")) * 100)
+            ((pl.col("pagos_puntuales_count").cast(pl.Float64) / pl.col("total_facturas_safe")) * 100)
                 .fill_null(0)
                 .alias("porcentaje_pagos_puntuales"),
             
-            # Días mora real
             (pl.col("promedio_dias_pago") - pl.col("corteautomatico"))
                 .clip(0, None)
+                .fill_null(0)
                 .alias("dias_mora_real"),
             
-            # Ratio mora vs limite
-            ((pl.col("promedio_dias_pago") - pl.col("corteautomatico")) / pl.col("corteautomatico"))
+            ((pl.col("promedio_dias_pago") - pl.col("corteautomatico")) / pl.col("corteautomatico_safe"))
                 .clip(0, 10)
                 .fill_null(0)
                 .alias("ratio_mora_vs_limite"),
             
-            # Ratio deuda
             (pl.col("deuda_total") / pl.col("promedio_monto_factura_safe"))
                 .fill_null(0)
                 .alias("ratio_deuda"),
             
-            # Coef variación
             (pl.col("variacion_monto_facturas") / pl.col("promedio_monto_factura_safe"))
                 .fill_null(0)
                 .alias("coef_variacion_monto"),
             
-            # Meses desde última factura
-            (pl.col("dias_ultima_factura") / 30)
+            (pl.col("dias_ultima_factura") / 30.0)
                 .fill_null(0)
                 .alias("meses_desde_ultima_factura"),
             
-            # Ratio morosidad
-            (pl.col("facturas_pendientes") / pl.col("total_facturas_safe"))
+            (pl.col("facturas_pendientes").cast(pl.Float64) / pl.col("total_facturas_safe"))
                 .fill_null(0)
                 .alias("ratio_facturas_pendientes"),
             
-            # Severidad mora
-            (pl.col("promedio_dias_pago") * pl.col("facturas_pendientes"))
+            (pl.col("promedio_dias_pago") * pl.col("facturas_pendientes").cast(pl.Float64))
                 .fill_null(0)
                 .alias("severidad_mora"),
             
-            # Score riesgo económico
             ((pl.col("deuda_total") / pl.col("promedio_monto_factura_safe")) * 
-            (pl.col("facturas_pendientes") / pl.col("total_facturas_safe")))
+            (pl.col("facturas_pendientes").cast(pl.Float64) / pl.col("total_facturas_safe")))
                 .fill_null(0)
                 .alias("score_riesgo_economico"),
             
-            # Ratio pagos muy tardíos
-            ((pl.col("pagos_muy_tardios_count") / pl.col("total_facturas_safe")) * 100)
+            ((pl.col("pagos_muy_tardios_count").cast(pl.Float64) / pl.col("total_facturas_safe")) * 100)
                 .fill_null(0)
                 .alias("porcentaje_pagos_muy_tardios"),
             
-            # Actividad reciente
-            (pl.col("facturas_ultimos_3m") / pl.col("total_facturas_safe"))
+            (pl.col("facturas_ultimos_3m").cast(pl.Float64) / pl.col("total_facturas_safe"))
                 .fill_null(0)
                 .alias("ratio_actividad_reciente"),
             
-            # Tasa pago reciente
-            (pl.col("facturas_pagadas_ultimos_3m") / 
-            pl.when(pl.col("facturas_ultimos_3m") == 0)
-            .then(pl.lit(1))
-            .otherwise(pl.col("facturas_ultimos_3m")))
+            (pl.col("facturas_pagadas_ultimos_3m").cast(pl.Float64) / pl.col("facturas_ultimos_3m_safe"))
                 .fill_null(0)
                 .alias("tasa_pago_reciente"),
             
-            # Volatilidad de pago
-            (pl.col("std_dias_pago") / (pl.col("promedio_dias_pago") + 1))
+            (pl.col("std_dias_pago") / (pl.col("promedio_dias_pago") + 1.0))
                 .fill_null(0)
                 .alias("volatilidad_pago"),
             
-            # Aceleración de mora
             ((pl.col("dias_pago_ultimos_3m") - pl.col("dias_pago_3m_anteriores")) / 
-            (pl.col("dias_pago_3m_anteriores") + 1))
+            (pl.col("dias_pago_3m_anteriores") + 1.0))
                 .fill_null(0)
                 .alias("aceleracion_mora"),
             
-            # ✅ NUEVA: Ratio deterioro explosivo
             (pl.col("dias_pago_ultimos_3m") / (pl.col("dias_pago_3m_anteriores") + 0.1))
                 .clip(0, 10)
+                .fill_null(0)
                 .alias("ratio_deterioro_explosivo"),
             
-            # ✅ NUEVA: Presión económica relativa (vs salario mínimo ~1.3M COP)
-            (pl.col("deuda_total") / 1300000)
+            (pl.col("deuda_total") / 1300000.0)
                 .clip(0, 5)
+                .fill_null(0)
                 .alias("presion_economica_relativa"),
             
-            # ✅ NUEVA: Ratio cambio de plan (<1 = bajó de plan, señal de retiro)
-            (pl.col("monto_ultima_factura_safe") / pl.col("promedio_monto_factura"))
+            (pl.col("monto_ultima_factura_safe") / pl.col("promedio_monto_factura_safe"))
                 .fill_null(1.0)
                 .alias("ratio_cambio_plan"),
             
-            # ============================================================
-            # ✅ NUEVAS: Features derivadas de VENCIMIENTO
-            # ============================================================
+            (pl.col("facturas_vencidas").cast(pl.Float64) > 0).cast(pl.Int32).alias("tiene_mora_real"),
             
-            # Flag binario: ¿Tiene mora REAL? (facturas vencidas > 0)
-            (pl.col("facturas_vencidas") > 0).cast(pl.Int32).alias("tiene_mora_real"),
-            
-            # Ratio facturas vencidas vs pendientes (0 = todas en plazo, 1 = todas vencidas)
-            (pl.col("facturas_vencidas") / pl.col("facturas_pendientes_safe"))
+            (pl.col("facturas_vencidas").cast(pl.Float64) / pl.col("facturas_pendientes_safe"))
                 .fill_null(0)
                 .clip(0, 1)
                 .alias("ratio_facturas_vencidas"),
@@ -603,7 +613,9 @@ class ChurnFeatureExtractor:
             "promedio_monto_factura_safe", 
             "total_facturas_safe", 
             "monto_ultima_factura_safe",
-            "facturas_pendientes_safe"
+            "facturas_pendientes_safe",
+            "corteautomatico_safe",
+            "facturas_ultimos_3m_safe"
         ])
         
         # Limpiar valores problemáticos
@@ -621,6 +633,7 @@ class ChurnFeatureExtractor:
         
         logger.info(f"Procesamiento completado: {df.height} filas, {df.width} columnas")
         return df
+    
     
     def get_feature_names(self) -> list[str]:
         """

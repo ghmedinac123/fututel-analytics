@@ -14,6 +14,7 @@ class FacturaRepository(ABC):
         fecha_inicio: date,
         fecha_fin: date,
         zona_id: int | None = None,
+        solo_estandar: bool = True,
     ) -> list[AnalisisPago]:
         """Obtiene análisis de pagos de un período."""
         pass
@@ -24,6 +25,7 @@ class FacturaRepository(ABC):
         fecha_inicio: date,
         fecha_fin: date,
         zona_id: int | None = None,
+        solo_estandar: bool = True,
     ) -> dict:
         """Obtiene métricas agregadas por período."""
         pass
@@ -34,6 +36,7 @@ class FacturaRepository(ABC):
         usuario_id: int,
         fecha_inicio: date | None = None,
         fecha_fin: date | None = None,
+        solo_estandar: bool = True,
     ) -> list[AnalisisPago]:
         """Obtiene historial de análisis de un usuario específico."""
         pass
@@ -45,6 +48,7 @@ class FacturaRepository(ABC):
         fecha_fin: date,
         limite: int = 100,
         orden: str = "mejor",
+        solo_estandar: bool = True,
     ) -> list[dict]:
         """Obtiene ranking de usuarios por score."""
         pass

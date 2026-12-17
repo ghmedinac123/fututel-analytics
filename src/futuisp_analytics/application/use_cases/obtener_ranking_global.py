@@ -7,6 +7,92 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import polars as pl
 from futuisp_analytics.domain.services.score_calculator import ScoreCalculator
 from futuisp_analytics.infrastructure.config.settings import get_settings  # ✅ NUEVO IMPORT
+from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import filtro_estandar_sql
+
+def construir_query_ranking(buscar: str | None, solo_estandar: bool) -> tuple[str, dict]:
+    """Construye el SQL del ranking y sus parámetros (sin :umbral, lo añade el llamador)."""
+    filtros_sql = [
+        "u.estado = 'ACTIVO'",
+        "f.total > 0",
+        "f.estado != 'Anulado'",
+        # Excluye facturas sin pago aún dentro del plazo (NULL-safe por LEFT JOIN av)
+        "NOT (op.fecha_pago IS NULL AND LOWER(TRIM(f.estado)) <> 'pagado' AND DATEDIFF(CURDATE(), f.emitido) <= COALESCE(av.corteautomatico, 0))",
+    ]
+    params: dict = {}
+
+    if solo_estandar:
+        filtros_sql.append(filtro_estandar_sql("u", "av"))
+
+    if buscar:
+        filtros_sql.append("(u.nombre LIKE :buscar OR u.cedula LIKE :buscar)")
+        params["buscar"] = f"%{buscar}%"
+
+    where_clause = " AND ".join(filtros_sql)
+
+    query = f"""
+        SELECT 
+            u.id as usuario_id,
+            u.nombre,
+            u.cedula,
+            u.telefono,
+            u.movil,
+            u.correo,
+            u.direccion_principal as direccion,
+            u.estado,
+            COUNT(f.id) as total_facturas,
+            
+            -- OPTIMO: hasta día 10 (incluye pagos adelantados)
+            SUM(CASE 
+                WHEN op.fecha_pago IS NOT NULL 
+                AND DATEDIFF(op.fecha_pago, f.emitido) <= 10
+                THEN 1 ELSE 0 
+            END) as facturas_optimas,
+            
+            -- ACEPTABLE: días 11 hasta corte
+            SUM(CASE 
+                WHEN op.fecha_pago IS NOT NULL 
+                AND DATEDIFF(op.fecha_pago, f.emitido) BETWEEN 11 AND av.corteautomatico
+                THEN 1 ELSE 0 
+            END) as facturas_aceptables,
+            
+            -- CRITICO: día corte+1 hasta 30
+            SUM(CASE 
+                WHEN op.fecha_pago IS NOT NULL 
+                AND DATEDIFF(op.fecha_pago, f.emitido) > av.corteautomatico
+                AND DATEDIFF(op.fecha_pago, f.emitido) <= 30
+                THEN 1 ELSE 0 
+            END) as facturas_criticas,
+            
+            -- PENDIENTE: sin pago O después de día 30
+            SUM(CASE 
+                WHEN op.fecha_pago IS NULL THEN 1
+                WHEN DATEDIFF(op.fecha_pago, f.emitido) > 30 THEN 1
+                ELSE 0 
+            END) as facturas_pendientes,
+            
+            -- Días mora promedio
+            AVG(CASE 
+                WHEN op.fecha_pago IS NOT NULL 
+                AND DATEDIFF(op.fecha_pago, f.emitido) > av.corteautomatico
+                THEN DATEDIFF(op.fecha_pago, f.emitido) - av.corteautomatico
+                ELSE 0
+            END) as dias_mora_promedio
+            
+        FROM usuarios u
+        LEFT JOIN facturas f ON f.idcliente = u.id
+        LEFT JOIN tblavisouser av ON av.cliente = u.id
+        LEFT JOIN (
+            SELECT nfactura, MIN(fecha_pago) as fecha_pago
+            FROM operaciones
+            WHERE cobrado > 0
+            GROUP BY nfactura
+        ) op ON op.nfactura = f.id
+        WHERE {where_clause}
+        GROUP BY u.id
+        HAVING total_facturas >= :umbral  
+    """
+    return query, params
+
 
 class ObtenerRankingGlobal:
     """Obtiene ranking global de usuarios con filtros y paginación."""
@@ -26,6 +112,7 @@ class ObtenerRankingGlobal:
         fecha_inicio: date | None = None,
         fecha_fin: date | None = None,
         sin_limite: bool = False,  # ✅ NUEVO PARÁMETRO
+        solo_estandar: bool = True,
     ) -> Dict[str, Any]:
         """Ejecuta el caso de uso."""
         
@@ -45,8 +132,17 @@ class ObtenerRankingGlobal:
             buscar=buscar,
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin,
+            solo_estandar=solo_estandar,
         )
         
+        filtros = {
+            "buscar": buscar,
+            "nivel_riesgo": nivel_riesgo,
+            "fecha_inicio": str(fecha_inicio) if fecha_inicio else None,
+            "fecha_fin": str(fecha_fin) if fecha_fin else None,
+            "solo_estandar": solo_estandar,
+        }
+
         if df_usuarios.height == 0:
             return {
                 "pagina": pagina,
@@ -54,7 +150,7 @@ class ObtenerRankingGlobal:
                 "total_usuarios": 0,
                 "total_paginas": 0,
                 "orden": orden,
-                "filtros": {},
+                "filtros": filtros,
                 "usuarios": [],
             }
         
@@ -87,12 +183,7 @@ class ObtenerRankingGlobal:
             "total_usuarios": total,
             "total_paginas": (total + por_pagina - 1) // por_pagina,
             "orden": orden,
-            "filtros": {
-                "buscar": buscar,
-                "nivel_riesgo": nivel_riesgo,
-                "fecha_inicio": str(fecha_inicio) if fecha_inicio else None,
-                "fecha_fin": str(fecha_fin) if fecha_fin else None,
-            },
+            "filtros": filtros,
             "usuarios": usuarios_list,
         }
     
@@ -101,95 +192,17 @@ class ObtenerRankingGlobal:
         buscar: str | None,
         fecha_inicio: date | None,  # ⚠️ MANTENER PARÁMETRO (no se usa, pero mantener firma)
         fecha_fin: date | None,      # ⚠️ MANTENER PARÁMETRO (no se usa, pero mantener firma)
+        solo_estandar: bool = True,
     ) -> pl.DataFrame:
         """
         ✅ CORREGIDO: Cuenta TODAS las facturas históricas sin filtro de fecha.
         El score se calcula sobre el historial completo del usuario.
         """
         
-        filtros_sql = [
-            "u.estado = 'ACTIVO'",
-            "f.total > 0",
-            "f.estado != 'Anulado'"
-        ]
-        params = {}
-        
-        if buscar:
-            filtros_sql.append("(u.nombre LIKE :buscar OR u.cedula LIKE :buscar)")
-            params["buscar"] = f"%{buscar}%"
-        
-        # ✅ NO FILTRAR POR FECHA - Score histórico requiere todas las facturas
-        
-        where_clause = " AND ".join(filtros_sql)
+        sql, params = construir_query_ranking(buscar, solo_estandar)
+        query = text(sql)
+        params["umbral"] = self.settings.score_umbral_minimo_facturas
 
-        umbral = self.settings.score_umbral_minimo_facturas  # ✅ AGREGAR ESTA LÍNEA
-        
-        # Query cuenta TODAS las facturas históricas por categoría
-        query = text(f"""
-            SELECT 
-                u.id as usuario_id,
-                u.nombre,
-                u.cedula,
-                u.telefono,
-                u.movil,
-                u.correo,
-                u.direccion_principal as direccion,
-                u.estado,
-                COUNT(f.id) as total_facturas,
-                
-                -- OPTIMO: días 0-10
-                SUM(CASE 
-                    WHEN op.fecha_pago IS NOT NULL 
-                    AND DATEDIFF(op.fecha_pago, f.emitido) BETWEEN 0 AND 10
-                    THEN 1 ELSE 0 
-                END) as facturas_optimas,
-                
-                -- ACEPTABLE: días 11 hasta corte
-                SUM(CASE 
-                    WHEN op.fecha_pago IS NOT NULL 
-                    AND DATEDIFF(op.fecha_pago, f.emitido) BETWEEN 11 AND av.corteautomatico
-                    THEN 1 ELSE 0 
-                END) as facturas_aceptables,
-                
-                -- CRITICO: día corte+1 hasta 30
-                SUM(CASE 
-                    WHEN op.fecha_pago IS NOT NULL 
-                    AND DATEDIFF(op.fecha_pago, f.emitido) > av.corteautomatico
-                    AND DATEDIFF(op.fecha_pago, f.emitido) <= 30
-                    THEN 1 ELSE 0 
-                END) as facturas_criticas,
-                
-                -- ✅ PENDIENTE: sin pago O después de día 30 (CORREGIDO)
-                SUM(CASE 
-                    WHEN op.fecha_pago IS NULL THEN 1
-                    WHEN DATEDIFF(op.fecha_pago, f.emitido) > 30 THEN 1
-                    ELSE 0 
-                END) as facturas_pendientes,
-                
-                -- Días mora promedio
-                AVG(CASE 
-                    WHEN op.fecha_pago IS NOT NULL 
-                    AND DATEDIFF(op.fecha_pago, f.emitido) > av.corteautomatico
-                    THEN DATEDIFF(op.fecha_pago, f.emitido) - av.corteautomatico
-                    ELSE 0
-                END) as dias_mora_promedio
-                
-            FROM usuarios u
-            LEFT JOIN facturas f ON f.idcliente = u.id
-            LEFT JOIN tblavisouser av ON av.cliente = u.id
-            LEFT JOIN (
-                SELECT nfactura, MIN(fecha_pago) as fecha_pago
-                FROM operaciones
-                WHERE cobrado > 0
-                GROUP BY nfactura
-            ) op ON op.nfactura = f.id
-            WHERE {where_clause}
-            GROUP BY u.id
-            HAVING total_facturas >= :umbral  
-        """)
-
-        params["umbral"] = umbral
-        
         result = await self.session.execute(query, params)
         rows = result.fetchall()
         columns = result.keys()

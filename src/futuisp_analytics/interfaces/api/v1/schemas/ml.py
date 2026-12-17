@@ -18,6 +18,7 @@ class DatasetInfo(BaseModel):
     samples_train: int = Field(..., description="Usuarios en set de entrenamiento", example=5452)
     samples_test: int = Field(..., description="Usuarios en set de prueba", example=1363)
     churn_rate: float = Field(..., description="Tasa de churn (%)", example=16.96)
+    solo_estandar: bool | None = Field(None, description="Entrenado solo con clientes estándar")
 
 
 class TopFeature(BaseModel):

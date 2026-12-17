@@ -114,7 +114,8 @@ class PredecirChurn:
     async def predecir_usuarios_activos(
         self,
         riesgo_minimo: float = 50.0,
-        limit: Optional[int] = None
+        limit: Optional[int] = None,
+        solo_estandar: bool = True
     ) -> List[Dict]:
         """
         Predice churn para TODOS los usuarios ACTIVOS.
@@ -129,7 +130,9 @@ class PredecirChurn:
         logger.info(f"Prediciendo churn para usuarios ACTIVOS (riesgo >= {riesgo_minimo}%)")
         
         # Extraer features de usuarios activos
-        df_activos = await self.feature_extractor.extract_active_users_features()
+        df_activos = await self.feature_extractor.extract_active_users_features(
+            solo_estandar=solo_estandar
+        )
         
         if df_activos.height == 0:
             logger.warning("No se encontraron usuarios ACTIVOS")

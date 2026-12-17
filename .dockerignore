@@ -1,0 +1,17 @@
+.git
+.gitignore
+.venv
+.env*
+__pycache__
+*.pyc
+*.pyo
+tests/
+scripts/
+logs/
+*.md
+*.txt
+!requirements.txt
+.pytest_cache
+.mypy_cache
+uv.lock
+pyproject.toml

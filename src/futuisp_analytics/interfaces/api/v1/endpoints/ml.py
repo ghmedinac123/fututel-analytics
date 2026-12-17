@@ -17,6 +17,7 @@ from futuisp_analytics.interfaces.api.v1.schemas.ml import (
     ListaModelos,
 )
 
+DESC_SOLO_ESTANDAR = "Solo clientes con plantilla por defecto (corte día 17) y sin promesa de pago"
 
 router = APIRouter(
     prefix="/ml",
@@ -32,6 +33,7 @@ async def entrenar_modelo_churn(
     test_size: float = Query(0.2, ge=0.1, le=0.4),
     use_optuna: bool = Query(False),  # ✅ NUEVO
     n_trials: int = Query(50, ge=10, le=100),  # ✅ NUEVO
+    solo_estandar: bool = Query(True, description=DESC_SOLO_ESTANDAR),
     session: AsyncSession = Depends(get_db_session)
 ):
     """Entrena nuevo modelo de predicción de churn."""
@@ -42,7 +44,8 @@ async def entrenar_modelo_churn(
             min_facturas=min_facturas,
             test_size=test_size,
             use_optuna=use_optuna,  # ✅ NUEVO
-            n_trials=n_trials  # ✅ NUEVO
+            n_trials=n_trials,  # ✅ NUEVO
+            solo_estandar=solo_estandar
         )
         
         # Limpiar cache después de entrenar
@@ -104,6 +107,7 @@ async def listar_modelos():
 async def predecir_churn_batch(
     riesgo_minimo: float = Query(50.0, ge=0, le=100),
     limit: Optional[int] = Query(None, ge=1, le=1000),
+    solo_estandar: bool = Query(True, description=DESC_SOLO_ESTANDAR),
     session: AsyncSession = Depends(get_db_session)
 ):
     """Predicción masiva de churn para usuarios ACTIVOS."""
@@ -113,6 +117,7 @@ async def predecir_churn_batch(
     cache_key = f"churn:batch:riesgo_{int(riesgo_minimo)}"
     if limit:
         cache_key += f":limit_{limit}"
+    cache_key += f":std{int(solo_estandar)}"
     
     cached_result = await redis_cache.get(cache_key)
     if cached_result:
@@ -128,7 +133,8 @@ async def predecir_churn_batch(
         use_case = PredecirChurn(session)
         resultados = await use_case.predecir_usuarios_activos(
             riesgo_minimo=riesgo_minimo,
-            limit=limit
+            limit=limit,
+            solo_estandar=solo_estandar
         )
         
         response_data = {
