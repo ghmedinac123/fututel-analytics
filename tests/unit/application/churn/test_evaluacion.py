@@ -8,6 +8,7 @@ import pytest
 
 from futuisp_analytics.application.churn.evaluacion import (
     RECOMENDACIONES,
+    TOLERANCIA_P100,
     decidir_promocion,
     lift_decil,
     metricas,
@@ -69,8 +70,9 @@ def test_niveles_fronteras_exactas():
     assert set(RECOMENDACIONES) == {"CRÍTICO", "ALTO", "MEDIO", "BAJO"}
 
 
-def _m(pos, pr, p100):
-    return {"positivos": pos, "pr_auc": pr, "precision_at_k": {"100": p100}}
+def _m(pos, pr, p100, lift=3.0):
+    return {"positivos": pos, "pr_auc": pr, "lift_decil": lift,
+            "precision_at_k": {"100": p100}}
 
 
 def test_puerta_tres_casos():
@@ -83,6 +85,20 @@ def test_puerta_tres_casos():
     assert not ok and "positivos" in motivo
     ok, _ = decidir_promocion(_m(100, 0.3, 0.2), base)
     assert not ok
+
+
+def test_puerta_lift_peor_no_promueve():
+    ok, motivo = decidir_promocion(_m(100, 0.3, 0.4, lift=2.0), _m(100, 0.2, 0.3))
+    assert not ok and "lift" in motivo.lower()
+
+
+def test_puerta_frontera_tolerancia_p100():
+    assert TOLERANCIA_P100 == 0.01
+    base = _m(100, 0.2, 0.30)
+    ok, _ = decidir_promocion(_m(100, 0.3, 0.30 - 0.01), base)
+    assert ok
+    ok, motivo = decidir_promocion(_m(100, 0.3, 0.30 - 0.0101), base)
+    assert not ok and "@100" in motivo
 
 
 def test_metricas_heredadas_y_tipos():

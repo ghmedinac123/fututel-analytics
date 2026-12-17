@@ -12,6 +12,7 @@ from sklearn.metrics import (
 
 KS: tuple[int, ...] = (50, 100, 200)
 MIN_POSITIVOS = 60
+TOLERANCIA_P100 = 0.01  # 1 cliente por cada 100 en el top 100
 
 RECOMENDACIONES: dict[str, str] = {
     "CRÍTICO": "🔴 CONTACTAR INMEDIATAMENTE - Riesgo extremo de pérdida",
@@ -142,7 +143,12 @@ def nivel(p: float, umbrales: dict[str, float]) -> str:
 def decidir_promocion(
     m_modelo: dict, m_baseline: dict, min_positivos: int = MIN_POSITIVOS
 ) -> tuple[bool, str]:
-    """Puerta de promoción: positivos suficientes y no perder contra la línea base."""
+    """Puerta de promoción.
+
+    Promueve solo si positivos >= min_positivos, pr_auc >= la de la línea base,
+    lift_decil >= el de la línea base y precision@100 >= el de la línea base
+    menos TOLERANCIA_P100. Devuelve (promovido, motivo legible).
+    """
     if m_modelo["positivos"] < min_positivos:
         return False, f"Pocos positivos de prueba ({m_modelo['positivos']} < {min_positivos})"
     if m_modelo["pr_auc"] < m_baseline["pr_auc"]:
@@ -150,10 +156,19 @@ def decidir_promocion(
             f"PR-AUC del modelo ({m_modelo['pr_auc']:.3f}) menor que la línea base "
             f"({m_baseline['pr_auc']:.3f})"
         )
-    p_mod = m_modelo["precision_at_k"]["100"]
-    p_base = m_baseline["precision_at_k"]["100"]
-    if p_mod < p_base:
+    if m_modelo["lift_decil"] < m_baseline["lift_decil"]:
         return False, (
-            f"Precisión@100 del modelo ({p_mod:.3f}) menor que la línea base ({p_base:.3f})"
+            f"Lift del decil del modelo ({m_modelo['lift_decil']:.2f}) menor que la "
+            f"línea base ({m_baseline['lift_decil']:.2f})"
         )
-    return True, "El modelo supera a la línea base en PR-AUC y precisión@100"
+    p_mod = m_modelo["precision_at_k"]["100"]
+    p_min = m_baseline["precision_at_k"]["100"] - TOLERANCIA_P100
+    if p_mod < p_min:
+        return False, (
+            f"Precisión@100 del modelo ({p_mod:.3f}) menor que la mínima admitida "
+            f"({p_min:.3f} = línea base menos {TOLERANCIA_P100:.2f})"
+        )
+    return True, (
+        "El modelo supera a la línea base en PR-AUC y lift, y su precisión@100 "
+        f"está dentro de la tolerancia de {TOLERANCIA_P100:.2f}"
+    )

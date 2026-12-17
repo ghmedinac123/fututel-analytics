@@ -1,5 +1,7 @@
 import joblib
 import numpy as np
+
+from futuisp_analytics.application.churn.evaluacion import TOLERANCIA_P100
 import polars as pl
 import pytest
 
@@ -85,7 +87,8 @@ def test_puerta_coherente_sin_senal_extra(dataset_sintetico_2vars):
     esperado = (
         m["positivos"] >= 60
         and m["pr_auc"] >= b["pr_auc"]
-        and m["precision_at_k"]["100"] >= b["precision_at_k"]["100"]
+        and m["lift_decil"] >= b["lift_decil"]
+        and m["precision_at_k"]["100"] >= b["precision_at_k"]["100"] - TOLERANCIA_P100
     )
     assert r.promovido == esperado
 
