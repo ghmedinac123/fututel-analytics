@@ -36,6 +36,7 @@ def _facturas_a_t(hechos: HechosChurn, T: date) -> pl.DataFrame:
     """Facturas emitidas antes de T con el estado de pago visto desde T."""
     clientes = hechos.clientes.select(
         pl.col("id").alias("idcliente"),
+        # Replica vectorizada de reglas_pago.corte_efectivo.
         pl.col("corteautomatico").fill_null(DIA_CORTE_DEFECTO).alias("corte"),
         pl.col("zona").cast(pl.Float64),
     )
@@ -85,7 +86,7 @@ def construir_variables(hechos: HechosChurn, T: date) -> pl.DataFrame:
         pl.len().alias("total_facturas"),
         pl.col("emitido").max().alias("ultima_emision"),
         pl.col("emitido").min().alias("primera_emision"),
-        pl.col("total").sort_by("emitido", maintain_order=True).last().alias("ultimo_monto"),
+        pl.col("total").sort_by(["emitido", "total"]).last().alias("ultimo_monto"),
         pl.col("vencida").sum().cast(pl.Float64).alias("facturas_vencidas"),
         pl.col("total").filter(pl.col("vencida")).sum().cast(pl.Float64).alias("deuda_vencida"),
         pl.col("fp").filter(pl.col("pagado")).max().alias("ultimo_pago"),
@@ -133,4 +134,5 @@ def construir_variables(hechos: HechosChurn, T: date) -> pl.DataFrame:
             pl.col("total_facturas").cast(pl.Int64),
             "pct_puntual_6m",
         )
+        .sort("usuario_id")
     )

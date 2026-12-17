@@ -42,23 +42,47 @@ def fila(h: HechosChurn) -> dict:
 
 
 def test_sin_fuga():
-    base = [
-        (1, d(100), 50.0, None),  # vieja sin pago en H
+    vieja = (1, d(100), 50.0, None)
+    frontera = (1, d(30), 40.0, None)
+    base = [vieja, frontera, (1, d(40), 60.0, d(35)), (1, d(10), 70.0, None)]
+    h = hechos(base, tickets=[d(5), d(60)])
+    futuro = [
+        (1, d(100), 50.0, d(-5)),  # pago posterior a T de factura vieja
+        (1, d(30), 40.0, T),  # pago exactamente en T: sigue impaga
         (1, d(40), 60.0, d(35)),
         (1, d(10), 70.0, None),
+        (1, d(-3), 999.0, None),  # emitida despues de T
+        (1, T, 10.0, T),  # emitida en T
     ]
-    h = hechos(base, tickets=[d(5), d(60)])
-    futuro = base + [
-        (1, d(-3), 999.0, None),  # emitida >= T
-        (1, T, 10.0, T),
-        (1, d(100 + 0), 50.0, None),
-    ]
-    futuro[0] = (1, d(100), 50.0, d(-5))  # pago fp >= T de la factura vieja
-    futuro = futuro[:-1]
     h2 = hechos(futuro, tickets=[d(5), d(60), d(-1), T])
-    a = construir_variables(h, T).select(VARIABLES)
-    b = construir_variables(h2, T).select(VARIABLES)
-    assert a.equals(b)
+    assert construir_variables(h, T).equals(construir_variables(h2, T))
+
+
+def test_ultimo_monto_determinista_con_empates():
+    a = [(1, d(10), 10.0, None), (1, d(10), 30.0, None), (1, d(20), 20.0, None)]
+    r1 = fila(hechos(a))["ratio_ultimo_monto"]
+    r2 = fila(hechos(a[::-1]))["ratio_ultimo_monto"]
+    assert r1 == r2 == pytest.approx(30.0 / 20.0)
+
+
+def test_fronteras_de_ventanas():
+    r = fila(hechos([
+        (1, d(90), 10.0, d(89)),  # dias 1, dentro de 3m
+        (1, d(91), 10.0, d(90)),  # solo 6m
+        (1, d(180), 10.0, d(179)),  # dentro de 6m
+        (1, d(181), 10.0, d(180)),  # fuera
+    ]))
+    assert r["pagos_puntuales_3m"] == 1
+    assert r["pagos_puntuales_6m"] == 3
+
+
+def test_multicliente_y_clientes_ausentes():
+    h = hechos([(1, d(10), 10.0, None), (2, d(5), 10.0, None), (3, d(-1), 10.0, None),
+                (9, d(5), 10.0, None)])
+    extra = h.clientes.vstack(h.clientes.with_columns(pl.lit(2, pl.Int64).alias("id"))).vstack(
+        h.clientes.with_columns(pl.lit(3, pl.Int64).alias("id")))
+    df = construir_variables(HechosChurn(h.facturas, extra, h.soporte), T)
+    assert df["usuario_id"].to_list() == [1, 2]
 
 
 def test_vencida_respeta_corte():
