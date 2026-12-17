@@ -52,3 +52,19 @@ def test_stats_delega_en_caso_de_uso(client):
     r = client.get("/api/v1/analytics/global-stats?solo_estandar=false")
     assert r.status_code == 200
     assert r.json() == {"total_usuarios": 0, "solo_estandar": False}
+
+
+def test_cache_clear_invalida_tambien_el_memo(monkeypatch):
+    from futuisp_analytics.interfaces.api.v1.endpoints import analytics
+
+    patrones = []
+
+    class Memo:
+        async def clear_pattern(self, pattern):
+            patrones.append(pattern)
+            return 3
+
+    monkeypatch.setattr(analytics, "_cache_ranking", Memo())
+    r = TestClient(app).delete("/api/v1/analytics/cache/clear", params={"pattern": "ranking:*"})
+    assert r.status_code == 200 and r.json()["keys_deleted"] == 3
+    assert patrones == ["ranking:*"]

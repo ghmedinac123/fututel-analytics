@@ -93,7 +93,7 @@ async def limpiar_cache(
     Ejemplos: `metricas:*` (default) o `ranking:*` para invalidar el snapshot del ranking.
     """
     
-    deleted = await redis_cache.clear_pattern(pattern)
+    deleted = await _cache_ranking.clear_pattern(pattern)
     
     return {
         "message": "Cache limpiado exitosamente",

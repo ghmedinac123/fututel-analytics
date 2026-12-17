@@ -108,3 +108,38 @@ async def test_delegacion_al_interno_cuando_no_hay_memo():
     cache = CacheConMemo(Interno())
     assert await cache.get(K) == {"x": 1}
     assert await cache.set(K, [1], ttl=5) is True
+
+
+@pytest.mark.asyncio
+async def test_memo_nunca_dura_mas_que_ttl_memo_por_defecto_30():
+    reloj = Reloj()
+    cache = CacheConMemo(CacheCaida(), reloj=reloj)
+    await cache.set(K, [1], ttl=300)
+    reloj.t = 29
+    assert await cache.get(K) == [1]
+    reloj.t = 31
+    assert await cache.get(K) is None
+
+
+class CacheConPatron(CacheCaida):
+    def __init__(self):
+        super().__init__()
+        self.patrones = []
+
+    async def clear_pattern(self, pattern):
+        self.patrones.append(pattern)
+        return 7
+
+
+@pytest.mark.asyncio
+async def test_clear_pattern_limpia_memo_y_delega():
+    interno = CacheConPatron()
+    cache = CacheConMemo(interno)
+    await cache.set(K, [1], ttl=300)
+    await cache.set("ranking:snapshot:juan:std0", [2], ttl=300)
+    borradas = await cache.clear_pattern("ranking:snapshot:all:*")
+    assert borradas == 7 and interno.patrones == ["ranking:snapshot:all:*"]
+    assert await cache.get(K) is None
+    assert await cache.get("ranking:snapshot:juan:std0") == [2]
+    await cache.clear_pattern("ranking:*")
+    assert await cache.get("ranking:snapshot:juan:std0") is None
