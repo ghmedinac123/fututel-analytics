@@ -2,8 +2,13 @@
 """Value Object para score de cliente."""
 from dataclasses import dataclass
 
-# ✅ IMPORTAR DOMAIN SERVICE
-from futuisp_analytics.domain.services.score_calculator import ScoreCalculator
+
+
+def _calculadora():
+    # Import diferido: evita el ciclo value_objects -> score_calculator -> reglas_pago -> value_objects.
+    from futuisp_analytics.domain.services.score_calculator import ScoreCalculator
+
+    return ScoreCalculator
 
 
 @dataclass(frozen=True)
@@ -22,7 +27,7 @@ class ScoreCliente:
         """
         ✅ USA DOMAIN SERVICE para consistencia.
         """
-        return ScoreCalculator.calcular_score(
+        return _calculadora().calcular_score(
             total_facturas=self.total_facturas,
             facturas_optimas=self.facturas_optimas,
             facturas_aceptables=self.facturas_aceptables,
@@ -33,7 +38,7 @@ class ScoreCliente:
     @property
     def nivel_riesgo(self) -> str:
         """✅ MODIFICADO: Usar umbral configurable."""
-        return ScoreCalculator.calcular_nivel_riesgo(
+        return _calculadora().calcular_nivel_riesgo(
             self.score_total, 
             self.total_facturas,
             self.umbral_minimo  # ✅ NUEVO PARÁMETRO
@@ -42,7 +47,7 @@ class ScoreCliente:
     @property
     def porcentaje_puntualidad(self) -> float:
         """✅ USA DOMAIN SERVICE."""
-        return ScoreCalculator.calcular_porcentaje_puntualidad(
+        return _calculadora().calcular_porcentaje_puntualidad(
             total_facturas=self.total_facturas,
             facturas_optimas=self.facturas_optimas,
         )

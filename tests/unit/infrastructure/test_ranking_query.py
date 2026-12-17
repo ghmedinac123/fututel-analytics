@@ -1,6 +1,7 @@
-from futuisp_analytics.application.use_cases.obtener_ranking_global import (
+from futuisp_analytics.infrastructure.database.queries.ranking import (
     construir_query_ranking,
 )
+from futuisp_analytics.infrastructure.database.sql_periodo import sql_periodo
 from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import (
     filtro_estandar_sql,
 )
@@ -26,7 +27,7 @@ def test_optimo_incluye_adelantados():
 def test_excluye_en_plazo():
     sql, _ = construir_query_ranking(None, True)
     assert "op.fecha_pago IS NULL AND LOWER(TRIM(f.estado)) <> 'pagado' AND DATEDIFF(CURDATE(), f.emitido)" in sql
-    assert "COALESCE(av.corteautomatico, 0)" in sql
+    assert "COALESCE(av.corteautomatico, 15)" in sql
 
 
 def test_buscar_agrega_parametro():
@@ -38,3 +39,19 @@ def test_buscar_agrega_parametro():
 def test_en_plazo_excluye_solo_si_no_pagado():
     sql, _ = construir_query_ranking(None, True)
     assert "LOWER(TRIM(f.estado)) <> 'pagado'" in sql
+
+
+def test_un_solo_case_de_periodo():
+    sql, _ = construir_query_ranking(None, True)
+    esperado = sql_periodo(
+        "DATEDIFF(op.fecha_pago, f.emitido)",
+        "av.corteautomatico",
+        "op.fecha_pago IS NOT NULL",
+    )
+    assert sql.count(esperado) == 1
+
+
+def test_sin_fechas():
+    sql, params = construir_query_ranking("x", True)
+    assert "fecha_inicio" not in sql and "fecha_fin" not in sql
+    assert "fecha_inicio" not in params and "fecha_fin" not in params
