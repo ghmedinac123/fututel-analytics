@@ -6,7 +6,7 @@ from datetime import date
 import numpy as np
 import polars as pl
 import xgboost as xgb
-from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
 
 from futuisp_analytics.application.churn.calidad import DatasetInvalido
@@ -25,6 +25,7 @@ N_PRUEBA = 4
 N_HUECO = 2
 N_CALIBRACION = 3
 MIN_FOTOS_ENTRENAMIENTO = 6
+EPS_LOGIT = 1e-6
 
 PARAMS_DEFECTO: dict = {
     "max_depth": 4,
@@ -37,7 +38,11 @@ PARAMS_DEFECTO: dict = {
 
 
 def particionar(dataset: pl.DataFrame) -> dict[str, list[date]]:
-    """Reparte las fotos ordenadas: entrenamiento, calibración, hueco y prueba."""
+    """Reparte las fotos ordenadas: entrenamiento, calibración, hueco y prueba.
+
+    No hay embargo entre entrenamiento y calibración (la etiqueta de las últimas fotos de
+    entrenamiento puede solaparse con la calibración); sí hay un hueco de 2 fotos antes de prueba.
+    """
     fotos = sorted(dataset["T"].unique().to_list())
     n_train = len(fotos) - N_PRUEBA - N_HUECO - N_CALIBRACION
     if n_train < MIN_FOTOS_ENTRENAMIENTO:
@@ -60,10 +65,18 @@ def _matriz(df: pl.DataFrame) -> np.ndarray:
     return df.select(VARIABLES).cast(pl.Float64).to_numpy()
 
 
-class ModeloChurn:
-    """XGBoost más calibración isotónica; serializable con joblib."""
+def _logit(p: np.ndarray) -> np.ndarray:
+    p = np.clip(p, EPS_LOGIT, 1 - EPS_LOGIT)
+    return np.log(p / (1 - p)).reshape(-1, 1)
 
-    def __init__(self, clasificador: xgb.XGBClassifier, calibrador: IsotonicRegression):
+
+class ModeloChurn:
+    """XGBoost más calibración Platt sobre el logit (monótona: preserva el ranking).
+
+    Serializable con joblib.
+    """
+
+    def __init__(self, clasificador: xgb.XGBClassifier, calibrador: LogisticRegression):
         self._clasificador = clasificador
         self._calibrador = calibrador
 
@@ -75,7 +88,7 @@ class ModeloChurn:
     def predecir(self, df: pl.DataFrame) -> np.ndarray:
         """Probabilidad calibrada (0-1) de retiro a 60 días."""
         crudo = self._clasificador.predict_proba(_matriz(df))[:, 1]
-        return np.asarray(self._calibrador.predict(crudo), dtype=float)
+        return self._calibrador.predict_proba(_logit(crudo))[:, 1]
 
 
 @dataclass
@@ -152,6 +165,11 @@ def _normalizar(puntaje: np.ndarray) -> np.ndarray:
     return (puntaje - puntaje.min()) / rango
 
 
+def _solo_ranking(m: dict) -> dict:
+    """Conserva solo las métricas de ranking (el puntaje heredado no es probabilístico)."""
+    return {k: m[k] for k in ("pr_auc", "roc_auc", "precision_at_k", "lift_decil", "positivos")}
+
+
 def _importancias(clf: xgb.XGBClassifier) -> list[dict]:
     valores = np.asarray(clf.feature_importances_, dtype=float)
     total = valores.sum()
@@ -176,8 +194,11 @@ def entrenar(
     prueba = _tramo(dataset, particion["prueba"])
 
     y_tr = train["y"].to_numpy()
+    y_ca = calib["y"].to_numpy()
+    if y_tr.sum() == 0 or y_ca.sum() == 0:
+        raise DatasetInvalido("El tramo de entrenamiento o el de calibración no tiene positivos")
     positivos = int(y_tr.sum())
-    spw = float((len(y_tr) - positivos) / max(positivos, 1))
+    spw = float((len(y_tr) - positivos) / positivos)
 
     if optuna_trials > 0:
         params = _buscar_params(
@@ -188,19 +209,18 @@ def entrenar(
 
     clf = _clasificador(params, spw, n_jobs, semilla).fit(_matriz(train), y_tr)
     clf.get_booster().feature_names = list(VARIABLES)
-    y_ca = calib["y"].to_numpy()
-    calibrador = IsotonicRegression(out_of_bounds="clip").fit(
-        clf.predict_proba(_matriz(calib))[:, 1], y_ca
+    calibrador = LogisticRegression(C=1e6, max_iter=1000).fit(
+        _logit(clf.predict_proba(_matriz(calib))[:, 1]), y_ca
     )
     modelo = ModeloChurn(clf, calibrador)
 
     umbrales = umbrales_nivel(float(y_ca.mean()))
     m_modelo = metricas(prueba, modelo.predecir(prueba), umbrales["ALTO"])
-    m_base = metricas(
-        prueba, _normalizar(puntaje_baseline(prueba)), umbrales["ALTO"]
+    m_base = _solo_ranking(
+        metricas(prueba, _normalizar(puntaje_baseline(prueba)), umbrales["ALTO"])
     )
-    m_vieja = metricas(
-        prueba, _normalizar(puntaje_regla_vieja(prueba)), umbrales["ALTO"]
+    m_vieja = _solo_ranking(
+        metricas(prueba, _normalizar(puntaje_regla_vieja(prueba)), umbrales["ALTO"])
     )
     promovido, motivo = decidir_promocion(m_modelo, m_base)
     logger.info("Entrenamiento churn: promovido=%s (%s)", promovido, motivo)

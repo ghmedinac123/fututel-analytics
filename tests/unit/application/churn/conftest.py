@@ -14,9 +14,8 @@ def _fotos_mensuales(n: int) -> list[date]:
     return [date(2025 + (m // 12), m % 12 + 1, 1) for m in range(n)]
 
 
-@pytest.fixture
-def dataset_sintetico() -> pl.DataFrame:
-    """16 fotos mensuales x 400 filas; y depende de facturas_vencidas y dias_sin_pago."""
+def _generar(extra: float) -> pl.DataFrame:
+    """16 fotos x 400 filas; `extra` es el peso de pagos_tardios_6m en la señal."""
     rng = np.random.default_rng(7)
     partes = []
     for i, foto in enumerate(_fotos_mensuales(N_FOTOS)):
@@ -25,7 +24,7 @@ def dataset_sintetico() -> pl.DataFrame:
         dias = np.clip(rng.gamma(2.0, 15.0, n) + venc * 20, 0, None)
         columnas = {nombre: rng.normal(size=n) for nombre in VARIABLES}
         logit = (
-            -4.2 + 0.5 * venc + 0.03 * dias + 0.9 * columnas["pagos_tardios_6m"]
+            -4.2 + 0.5 * venc + 0.03 * dias + extra * columnas["pagos_tardios_6m"]
             + rng.normal(0, 0.5, n)
         )
         y = (rng.random(n) < 1 / (1 + np.exp(-logit))).astype(np.int8)
@@ -47,3 +46,19 @@ def dataset_sintetico() -> pl.DataFrame:
             )
         )
     return pl.concat(partes).with_columns(pl.col("y").cast(pl.Int8))
+
+
+@pytest.fixture
+def dataset_sintetico() -> pl.DataFrame:
+    """16 fotos mensuales x 400 filas.
+
+    y depende de facturas_vencidas, dias_sin_pago y pagos_tardios_6m (esta última no la ve
+    la línea base, así que el modelo puede superarla y la puerta promover).
+    """
+    return _generar(0.9)
+
+
+@pytest.fixture
+def dataset_sintetico_2vars() -> pl.DataFrame:
+    """Igual, pero y depende solo de facturas_vencidas y dias_sin_pago (la línea base basta)."""
+    return _generar(0.0)

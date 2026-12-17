@@ -4,6 +4,7 @@ import polars as pl
 import pytest
 
 from futuisp_analytics.application.churn.calidad import DatasetInvalido
+from futuisp_analytics.application.churn.variables import VARIABLES
 from futuisp_analytics.application.churn.entrenamiento import entrenar, particionar
 
 
@@ -66,3 +67,40 @@ def test_serializable_joblib(dataset_sintetico, tmp_path):
 def test_optuna_pocos_trials(dataset_sintetico):
     r = entrenar(dataset_sintetico, optuna_trials=2)
     assert set(r.params) >= {"max_depth", "learning_rate"}
+
+
+def test_calibracion_preserva_ranking(dataset_sintetico):
+    r = entrenar(dataset_sintetico)
+    prob = r.modelo.predecir(dataset_sintetico)
+    crudo = r.modelo._clasificador.predict_proba(
+        dataset_sintetico.select(VARIABLES).cast(pl.Float64).to_numpy()
+    )[:, 1]
+    np.testing.assert_array_equal(np.argsort(prob, kind="stable"), np.argsort(crudo, kind="stable"))
+    assert len(np.unique(prob)) > 0.9 * len(prob)
+
+
+def test_puerta_coherente_sin_senal_extra(dataset_sintetico_2vars):
+    r = entrenar(dataset_sintetico_2vars)
+    m, b = r.metricas_modelo, r.metricas_baseline
+    esperado = (
+        m["positivos"] >= 60
+        and m["pr_auc"] >= b["pr_auc"]
+        and m["precision_at_k"]["100"] >= b["precision_at_k"]["100"]
+    )
+    assert r.promovido == esperado
+
+
+def test_metricas_baseline_solo_ranking(dataset_sintetico):
+    r = entrenar(dataset_sintetico)
+    esperado = {"pr_auc", "roc_auc", "precision_at_k", "lift_decil", "positivos"}
+    assert set(r.metricas_baseline) == set(r.metricas_regla_vieja) == esperado
+
+
+def test_sin_positivos_en_entrenamiento_invalido(dataset_sintetico):
+    r = entrenar(dataset_sintetico)
+    ent = r.particion["entrenamiento"]
+    sin = dataset_sintetico.with_columns(
+        pl.when(pl.col("T").is_in(ent)).then(0).otherwise(pl.col("y")).cast(pl.Int8).alias("y")
+    )
+    with pytest.raises(DatasetInvalido):
+        entrenar(sin)
