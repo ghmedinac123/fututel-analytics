@@ -7,6 +7,7 @@ import pytest
 
 from futuisp_analytics.application.churn import jobs
 from futuisp_analytics.application.churn.calidad import DatasetInvalido
+from futuisp_analytics.application.churn.dataset import foto_actual
 from futuisp_analytics.application.churn.hechos import HechosChurn
 from futuisp_analytics.infrastructure.ml.almacen_churn import AlmacenChurn
 
@@ -82,7 +83,7 @@ async def test_entrenar_genera_metadata_y_predicciones(tmp_path):
     modelo, meta = almacen.cargar_actual()
     assert meta["version"] == "churn_test" and meta["calidad"]["filas"] >= 1000
     preds, info = almacen.cargar_predicciones()
-    assert info == {"fecha": HOY.isoformat(), "version": "churn_test"}
+    assert info == {"fecha": "2026-03-01", "version": "churn_test"}
     assert preds.height > 0 and preds["probabilidad"].is_between(0, 1).all()
     assert resumen["predicciones"]["filas"] == preds.height
     json.dumps(resumen, allow_nan=False)
@@ -109,4 +110,28 @@ async def test_puntuar_con_modelo_actual(tmp_path):
     await jobs.entrenar(fuente, almacen, HOY, min_filas=1000, version="v1")
     resumen = await jobs.puntuar(fuente, almacen, HOY + timedelta(days=1))
     assert resumen["version"] == "v1" and resumen["filas"] > 0
-    assert almacen.cargar_predicciones()[1]["fecha"] == "2026-03-16"
+    assert almacen.cargar_predicciones()[1]["fecha"] == "2026-03-01"
+
+
+@pytest.mark.asyncio
+async def test_puntuar_usa_foto_del_dia_1(tmp_path):
+    almacen = AlmacenChurn(tmp_path)
+    fuente = FuenteFalsa()
+    await jobs.entrenar(fuente, almacen, HOY, min_filas=1000, version="v1")
+    resumen = await jobs.puntuar(fuente, almacen, date(2026, 3, 20))
+    preds, info = almacen.cargar_predicciones()
+    esperado = foto_actual(jobs.depurar(fuente.hechos)[0], date(2026, 3, 1))
+    assert resumen["fecha"] == info["fecha"] == "2026-03-01"
+    assert sorted(preds["usuario_id"].to_list()) == sorted(esperado["usuario_id"].to_list())
+
+
+@pytest.mark.asyncio
+async def test_puntuar_usa_solo_estandar_del_modelo(tmp_path, caplog):
+    almacen = AlmacenChurn(tmp_path)
+    fuente = FuenteFalsa()
+    await jobs.entrenar(fuente, almacen, HOY, min_filas=1000, version="v1")
+    base = (await jobs.puntuar(fuente, almacen, HOY))["filas"]
+    with caplog.at_level("WARNING"):
+        resumen = await jobs.puntuar(fuente, almacen, HOY, solo_estandar=False)
+    assert resumen["filas"] == base
+    assert "solo_estandar" in caplog.text

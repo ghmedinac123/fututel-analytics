@@ -8,6 +8,7 @@ import polars as pl
 from futuisp_analytics.application.churn.calidad import depurar, validar
 from futuisp_analytics.application.churn.dataset import (
     construir_dataset,
+    fecha_foto_prediccion,
     foto_actual,
     fotos_entrenables,
 )
@@ -57,13 +58,14 @@ def _puntuar_hechos(
     hoy: date,
     solo_estandar: bool,
 ) -> dict:
-    """Puntúa la foto de `hoy` con hechos ya depurados y guarda las predicciones."""
-    predicciones = puntuar_foto(modelo, umbrales, foto_actual(hechos, hoy, solo_estandar))
-    almacen.guardar_predicciones(predicciones, hoy, version)
+    """Puntúa la foto del día 1 del mes de `hoy` con hechos ya depurados y guarda el resultado."""
+    T = fecha_foto_prediccion(hoy)
+    predicciones = puntuar_foto(modelo, umbrales, foto_actual(hechos, T, solo_estandar))
+    almacen.guardar_predicciones(predicciones, T, version)
     por_nivel = predicciones.group_by("nivel").len().sort("nivel")
     return {
         "version": version,
-        "fecha": hoy.isoformat(),
+        "fecha": T.isoformat(),
         "filas": predicciones.height,
         "por_nivel": {nivel: n for nivel, n in por_nivel.iter_rows()},
     }
@@ -112,12 +114,21 @@ async def puntuar(
     hoy: date,
     solo_estandar: bool = True,
 ) -> dict:
-    """Puntúa la cartera de `hoy` con el modelo vigente."""
+    """Puntúa la cartera del mes de `hoy` con el modelo vigente.
+
+    Usa `solo_estandar` del modelo; si `solo_estandar` difiere, avisa y gana el del modelo.
+    """
     actual = almacen.cargar_actual()
     if actual is None:
         raise SinModeloActual("No hay modelo actual; ejecuta primero el entrenamiento")
     modelo, meta = actual
+    del_modelo = meta["solo_estandar"]
+    if solo_estandar != del_modelo:
+        logger.warning(
+            "solo_estandar=%s ignorado: el modelo %s se entrenó con solo_estandar=%s",
+            solo_estandar, meta["version"], del_modelo,
+        )
     hechos, _ = depurar(await fuente.extraer())
     return _puntuar_hechos(
-        hechos, modelo, meta["umbrales"], meta["version"], almacen, hoy, solo_estandar
+        hechos, modelo, meta["umbrales"], meta["version"], almacen, hoy, del_modelo
     )

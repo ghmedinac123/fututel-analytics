@@ -217,3 +217,21 @@ def test_cableado_de_produccion(almacen, con_datos):
         app.dependency_overrides.clear()
     assert r.status_code == 200
     assert r.json()["nombre_completo"] == "Ana" and r.json()["telefono"] == "300"
+
+
+def test_parquet_ausente_503(client, almacen, con_datos):
+    (almacen._raiz / "predicciones" / "2026-12-17.parquet").unlink()
+    assert client.get("/api/v1/ml/predict/churn/1").status_code == 503
+    assert client.get("/api/v1/ml/predict/churn/batch").status_code == 503
+
+
+def test_ultima_corrupta_503(client, almacen, con_datos):
+    (almacen._raiz / "predicciones" / "ULTIMA").write_text("{no es json")
+    assert client.get("/api/v1/ml/predict/churn/batch").status_code == 503
+
+
+def test_metadata_corrupta_503(client, almacen, con_datos):
+    (almacen._raiz / "metadata.json").write_text("[{corrupto")
+    assert client.get("/api/v1/ml/model/info").status_code == 503
+    assert client.get("/api/v1/ml/model/list").status_code == 503
+    assert client.get("/api/v1/ml/predict/churn/batch").status_code == 503

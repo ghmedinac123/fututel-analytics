@@ -7,6 +7,7 @@ from futuisp_analytics.application.churn.dataset import (
     construir_dataset,
     foto,
     foto_actual,
+    fecha_foto_prediccion,
     fotos_entrenables,
 )
 from futuisp_analytics.application.churn.hechos import HechosChurn
@@ -105,6 +106,18 @@ def test_fotos_entrenables():
     assert fs[0] == date(2024, 7, 1)
     assert fs[-1] == date(2026, 10, 1)
     assert len(fs) == 28
+
+
+def test_margen_excluye_foto_reciente():
+    # 2026-10-01 + 60 = 2026-11-30; con margen 15 exige hoy >= 2026-12-15.
+    assert fotos_entrenables(date(2026, 12, 14))[-1] == date(2026, 9, 1)
+    assert fotos_entrenables(date(2026, 12, 15))[-1] == date(2026, 10, 1)
+    assert fotos_entrenables(date(2026, 12, 14), margen_dias=0)[-1] == date(2026, 10, 1)
+
+
+def test_fecha_foto_prediccion_es_dia_1():
+    assert fecha_foto_prediccion(date(2026, 12, 17)) == date(2026, 12, 1)
+    assert fecha_foto_prediccion(date(2026, 12, 1)) == date(2026, 12, 1)
 
 
 def test_factura_exactamente_en_t_menos_45_dentro():

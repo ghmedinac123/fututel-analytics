@@ -11,9 +11,15 @@ from futuisp_analytics.infrastructure.database.connection import db_manager
 HILOS = ("OMP_NUM_THREADS", "POLARS_MAX_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
 
-def test_limitar_hilos(monkeypatch):
+@pytest.fixture(autouse=True)
+def _entorno_restaurado(monkeypatch):
+    """Registra las variables de hilos para que pytest las restaure tras cada test."""
     for nombre in HILOS:
-        monkeypatch.delenv(nombre, raising=False)
+        monkeypatch.setenv(nombre, "x")
+        monkeypatch.delenv(nombre)
+
+
+def test_limitar_hilos(monkeypatch):
     monkeypatch.setenv("OMP_NUM_THREADS", "8")
     cli._limitar_hilos()
     import os

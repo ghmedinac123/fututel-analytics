@@ -10,6 +10,7 @@ from futuisp_analytics.domain.services.politica_cliente_estandar import Politica
 HORIZONTE_DIAS = 60
 VENTANA_FACTURA_DIAS = 45
 ANTIGUEDAD_MINIMA_MESES = 3
+MARGEN_RETIROS_DIAS = 15
 INICIO_POR_DEFECTO = date(2024, 7, 1)
 
 _ESQUEMA_AUX = {
@@ -20,13 +21,20 @@ _ESQUEMA_AUX = {
 }
 
 
-def fotos_entrenables(hoy: date, inicio: date = INICIO_POR_DEFECTO) -> list[date]:
-    """Días 1 de cada mes desde `inicio` cuyo horizonte de 60 días ya cerró."""
+def fecha_foto_prediccion(hoy: date) -> date:
+    """Foto de predicción: día 1 del mes en curso, igual que las fotos de entrenamiento."""
+    return hoy.replace(day=1)
+
+
+def fotos_entrenables(
+    hoy: date, inicio: date = INICIO_POR_DEFECTO, margen_dias: int = MARGEN_RETIROS_DIAS
+) -> list[date]:
+    """Días 1 desde `inicio` con horizonte de 60 días más margen (retiros tardíos) ya cerrado."""
     fotos: list[date] = []
     anio, mes = inicio.year, inicio.month
     while True:
         T = date(anio, mes, 1)
-        if T + timedelta(days=HORIZONTE_DIAS) > hoy:
+        if T + timedelta(days=HORIZONTE_DIAS + margen_dias) > hoy:
             return fotos
         fotos.append(T)
         anio, mes = (anio + 1, 1) if mes == 12 else (anio, mes + 1)
@@ -81,9 +89,9 @@ def construir_dataset(
     return pl.concat(partes)
 
 
-def foto_actual(hechos: HechosChurn, hoy: date, solo_estandar: bool = True) -> pl.DataFrame:
-    """Foto de predicción en `hoy`: solo clientes sin crédito, sin etiqueta."""
-    return foto(hechos, hoy, solo_estandar, con_credito=True)
+def foto_actual(hechos: HechosChurn, T: date, solo_estandar: bool = True) -> pl.DataFrame:
+    """Foto de predicción en `T`: solo clientes sin crédito, sin etiqueta."""
+    return foto(hechos, T, solo_estandar, con_credito=True)
 
 
 def _vacio() -> pl.DataFrame:

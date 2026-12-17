@@ -122,3 +122,24 @@ def test_metadata_sin_cargar_modelo(tmp_path, modelo_entrenado, dataset_sintetic
     assert almacen.metadata_actual()["version"] == "churn_a"
     assert almacen.metadata_de("churn_b")["promovido"] is False
     assert almacen.metadata_de("otra") is None
+
+
+def test_retencion_de_24_predicciones(tmp_path):
+    almacen = AlmacenChurn(tmp_path)
+    for i in range(30):
+        almacen.guardar_predicciones(
+            pl.DataFrame({"a": [i]}), date(2024 + i // 12, i % 12 + 1, 1), "v1"
+        )
+    carpeta = tmp_path / "churn" / "predicciones"
+    nombres = sorted(p.name for p in carpeta.glob("*.parquet"))
+    assert len(nombres) == 24
+    assert nombres[0] == "2024-07-01.parquet" and nombres[-1] == "2026-06-01.parquet"
+    assert almacen.cargar_predicciones()[1]["fecha"] == "2026-06-01"
+
+
+def test_retencion_no_borra_la_recien_escrita_aunque_sea_antigua(tmp_path):
+    almacen = AlmacenChurn(tmp_path)
+    for i in range(24):
+        almacen.guardar_predicciones(pl.DataFrame({"a": [i]}), date(2026, 1, 1 + i), "v1")
+    almacen.guardar_predicciones(pl.DataFrame({"a": [0]}), date(2020, 1, 1), "v1")
+    assert (tmp_path / "churn" / "predicciones" / "2020-01-01.parquet").exists()

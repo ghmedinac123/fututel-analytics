@@ -42,10 +42,38 @@ El job fija `OMP_NUM_THREADS`, `POLARS_MAX_THREADS`, `OPENBLAS_NUM_THREADS` y
 
 ## Cron sugerido (NO instalado)
 
+La lista de riesgo se basa en la foto del día 1 del mes (igual que las fotos de
+entrenamiento), así que basta con un ciclo mensual:
+
 ```cron
-0 5 * * * /home/futuisp-analytics/futuisp-analytics/scripts/churn_job.sh puntuar
 0 4 1 * * /home/futuisp-analytics/futuisp-analytics/scripts/churn_job.sh entrenar
+0 5 1 * * /home/futuisp-analytics/futuisp-analytics/scripts/churn_job.sh puntuar
 ```
+
+- Día 1 a las 04:00, `entrenar`: si el modelo se promueve, puntúa automáticamente.
+- Día 1 a las 05:00, `puntuar`: por si el modelo no se promovió, puntúa con el modelo actual.
+
+`puntuar` usa el `solo_estandar` con el que se entrenó el modelo vigente
+(si `--todos` contradice al modelo, se avisa en el log y manda el modelo).
+Solo se conservan las 24 predicciones mensuales más recientes.
+
+## Primer despliegue
+
+Orden exacto:
+
+1. `docker compose build api`
+2. `scripts/churn_job.sh entrenar --archivar-legado`
+3. Verificar `models/churn/metadata.json`, `models/churn/ACTUAL` y `models/churn/predicciones/`.
+4. `docker compose up -d api` (recrea el contenedor con los límites de recursos).
+5. Comprobar los endpoints de `/api/v1/ml/` (`model/info`, `predict/churn/batch`).
+
+## Notas sobre el dataset
+
+Las facturas anuladas de clientes retirados se excluyen del dataset
+(impacto medido: 1,1 % de los retirados).
+
+Una foto solo entra al entrenamiento cuando ya pasaron 60 días de horizonte más
+15 días de margen por retiros registrados tarde.
 
 ## Leer metadata y predicciones
 

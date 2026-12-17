@@ -26,6 +26,18 @@ class SinPredicciones(Exception):
     """No hay predicciones o modelo vigente de los que leer."""
 
 
+_ERRORES_LECTURA = (OSError, ValueError, KeyError, pl.exceptions.PolarsError)
+
+
+def _leer[T](lectura: Callable[[], T]) -> T:
+    """Ejecuta una lectura del almacén; archivos ausentes o corruptos equivalen a no haber datos."""
+    try:
+        return lectura()
+    except _ERRORES_LECTURA as error:
+        logger.error("Lectura del almacén de churn fallida: %s", error)
+        raise SinPredicciones("Los artefactos de churn no se pueden leer") from error
+
+
 class AlmacenLectura(Protocol):
     """Puerto: lectura de predicciones y metadata de modelos."""
 
@@ -50,13 +62,13 @@ class ConsultasChurn:
         self._contactos = contactos
 
     def _predicciones(self) -> tuple[pl.DataFrame, dict]:
-        cargadas = self._almacen.cargar_predicciones()
+        cargadas = _leer(self._almacen.cargar_predicciones)
         if cargadas is None:
             raise SinPredicciones("No hay predicciones de churn calculadas")
         return cargadas
 
     def _actual(self) -> dict:
-        meta = self._almacen.metadata_actual()
+        meta = _leer(self._almacen.metadata_actual)
         if meta is None:
             raise SinPredicciones("No hay un modelo de churn vigente")
         return meta
@@ -101,7 +113,7 @@ class ConsultasChurn:
     async def batch(self, riesgo_minimo: float | None, limit: int | None) -> dict:
         """Clientes con probabilidad >= umbral (por defecto el nivel MEDIO), de mayor a menor."""
         df, info = self._predicciones()
-        meta = self._almacen.metadata_de(info["version"])
+        meta = _leer(lambda: self._almacen.metadata_de(info["version"]))
         if meta is None:
             raise SinPredicciones(f"Sin metadata del modelo {info['version']}")
         umbral = riesgo_minimo if riesgo_minimo is not None else meta["umbrales"]["MEDIO"] * 100
@@ -171,7 +183,7 @@ class ConsultasChurn:
 
     def listar(self) -> dict:
         """Todas las versiones guardadas, de la más reciente a la más antigua."""
-        versiones = self._almacen.listar()
+        versiones = _leer(self._almacen.listar)
         if not versiones:
             raise SinPredicciones("No hay modelos de churn guardados")
         modelos = [

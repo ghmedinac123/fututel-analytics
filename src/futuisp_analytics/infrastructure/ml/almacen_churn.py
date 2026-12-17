@@ -20,6 +20,8 @@ from futuisp_analytics.application.churn.variables import VARIABLES
 
 logger = logging.getLogger(__name__)
 
+PREDICCIONES_RETENIDAS = 24
+
 # Caché en proceso: ruta de ULTIMA -> (mtime_ns, (predicciones, info)).
 _CACHE_PREDICCIONES: dict[str, tuple[int, tuple[pl.DataFrame, dict]]] = {}
 # Caché en proceso: ruta de metadata.json -> (mtime_ns, lista de metadata).
@@ -162,6 +164,15 @@ class AlmacenChurn:
             carpeta / f"{fecha.isoformat()}.parquet", lambda tmp: df.write_parquet(tmp)
         )
         _escribir_json(carpeta / "ULTIMA", {"fecha": fecha.isoformat(), "version": version})
+        self._podar_predicciones(carpeta, conservar=fecha.isoformat() + ".parquet")
+
+    @staticmethod
+    def _podar_predicciones(carpeta: Path, conservar: str) -> None:
+        """Deja solo las `PREDICCIONES_RETENIDAS` más recientes; nunca borra `conservar`."""
+        archivos = sorted(carpeta.glob("*.parquet"), key=lambda p: p.name, reverse=True)
+        for viejo in archivos[PREDICCIONES_RETENIDAS:]:
+            if viejo.name != conservar:
+                viejo.unlink()
 
     def cargar_predicciones(self) -> tuple[pl.DataFrame, dict] | None:
         """Últimas predicciones con su info; caché en proceso por mtime de ULTIMA."""

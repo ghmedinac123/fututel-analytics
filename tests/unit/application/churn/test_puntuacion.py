@@ -105,3 +105,11 @@ def test_puntuar_vacio_conserva_esquema(modelo_entrenado, foto):
     vacio = puntuar(r.modelo, r.umbrales, foto.clear())
     assert vacio.height == 0
     assert vacio.schema == esperado
+
+
+def test_texto_tendencia_dias_pago_describe_diferencia_de_medias():
+    from futuisp_analytics.application.churn.explicacion import TEXTOS
+
+    assert TEXTOS["tendencia_dias_pago"].format(v=4.0) == (
+        "Tarda +4 días más en pagar que hace 3-6 meses"
+    )

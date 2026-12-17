@@ -15,7 +15,7 @@ TEXTOS: dict[str, str] = {
     "pagos_tardios_3m": "Hizo {v:.0f} pago(s) tardío(s) en los últimos 3 meses",
     "pagos_tardios_6m": "Hizo {v:.0f} pago(s) tardío(s) en los últimos 6 meses",
     "promedio_dias_pago_6m": "Tarda en promedio {v:.0f} días en pagar (últimos 6 meses)",
-    "tendencia_dias_pago": "Su tiempo de pago cambia {v:.1f} días por factura",
+    "tendencia_dias_pago": "Tarda {v:+.0f} días más en pagar que hace 3-6 meses",
     "monto_promedio_6m": "Su factura promedio de 6 meses es de {v:.2f}",
     "ratio_ultimo_monto": "Su última factura es {v:.2f} veces su monto habitual",
     "antiguedad_meses": "Antigüedad de {v:.0f} meses",
