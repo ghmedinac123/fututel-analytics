@@ -31,7 +31,7 @@ _SQL_CLIENTES = text("""
            CAST(av.fecha_retirado AS CHAR) AS fecha_retirado,
            av.diapago AS diapago,
            av.corteautomatico AS corteautomatico,
-           u.zona AS zona,
+           av.zona AS zona,
            CASE WHEN EXISTS (SELECT 1 FROM credito cr WHERE cr.idcliente = u.id)
                 THEN 1 ELSE 0 END AS credito
     FROM usuarios u
@@ -81,6 +81,8 @@ class ExtractorHechosChurn:
         )
         clientes = (await self._leer(_SQL_CLIENTES)).with_columns(
             fecha_segura("fecha_retirado").alias("fecha_retirado_cruda")
+        ).with_columns(
+            pl.col("zona").cast(pl.Int64, strict=False)
         ).with_columns(
             pl.when(pl.col("estado").cast(pl.Utf8) == "RETIRADO")
             .then(pl.col("fecha_retirado_cruda"))

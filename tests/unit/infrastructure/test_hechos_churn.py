@@ -101,3 +101,21 @@ async def test_contactos_movil_preferente():
     assert df["telefono"].to_list() == ["300", "222", "Sin teléfono"]
     assert df["correo"].to_list() == ["Sin correo", "b@x.com", "Sin correo"]
     assert df["direccion"].to_list() == ["Sin dirección", "Calle 1", "Sin dirección"]
+
+
+@pytest.mark.asyncio
+async def test_zona_no_numerica_a_null():
+    s = _Session(clientes=[(1, "ACTIVO", None, 2, 15, "x", 0), (2, "ACTIVO", None, 2, 15, "7", 0)])
+    c = (await ExtractorHechosChurn(s).extraer()).clientes
+    assert c["zona"].to_list() == [None, 7]
+
+
+@pytest.mark.asyncio
+async def test_contactos_vacio_sin_consultar():
+    class _Nada:
+        async def execute(self, *a, **k):
+            raise AssertionError("no debe consultar")
+
+    df = await ExtractorHechosChurn(_Nada()).contactos([])
+    assert df.height == 0
+    assert df.columns == ["id", "nombre", "telefono", "correo", "direccion"]
