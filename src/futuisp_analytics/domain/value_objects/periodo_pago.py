@@ -6,8 +6,8 @@ class PeriodoPago(str, Enum):
     """Clasificación de períodos de pago."""
     
     OPTIMO = "OPTIMO"  # Pago días 1-10
-    ACEPTABLE = "ACEPTABLE"  # Pago días 11 hasta corte
-    CRITICO = "CRITICO"  # Pago después del corte
+    ACEPTABLE = "ACEPTABLE"  # Pago día 11 hasta su día de suspensión
+    CRITICO = "CRITICO"  # Pago tras la suspensión (hasta 14 días)
     PENDIENTE = "PENDIENTE"  # Sin pago aún
     SIN_PAGO = "SIN_PAGO"  # Sin registro de pago
     EN_PLAZO = "EN_PLAZO"  # Factura sin pagar dentro del plazo
@@ -17,8 +17,8 @@ class PeriodoPago(str, Enum):
         """Descripción del período."""
         descripciones = {
             self.OPTIMO: "Pago puntual (días 1-10)",
-            self.ACEPTABLE: "Pago antes del corte",
-            self.CRITICO: "Pago tardío o suspendido",
+            self.ACEPTABLE: "Pago antes de su suspensión",
+            self.CRITICO: "Pago tras la suspensión (hasta 14 días)",
             self.PENDIENTE: "Factura no pagada",
             self.SIN_PAGO: "Sin registro de pago",
             self.EN_PLAZO: "Factura sin pagar dentro del plazo",

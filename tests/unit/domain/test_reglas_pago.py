@@ -4,24 +4,61 @@ from futuisp_analytics.domain.services.periodo_clasificador import PeriodoClasif
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago as P
 
 
-def test_precedencia_corte_7():
-    assert R.periodo_por_dias(9, 7) == P.OPTIMO
-    assert R.periodo_por_dias(11, 7) == P.CRITICO
+def test_estandar_mismos_periodos_que_antes():
+    s = R.dias_suspension(1, 2, 1, 31, 15)          # emite día 1, vence día 2, corte 15
+    assert s == 16
+    assert [R.periodo_de_pago(d, s) for d in (-3, 9, 10, 15, 16, 17, 30, 31)] == \
+        [P.OPTIMO, P.OPTIMO, P.ACEPTABLE, P.ACEPTABLE, P.ACEPTABLE, P.CRITICO, P.CRITICO, P.PENDIENTE]
 
 
-def test_fronteras_estandar():
-    assert [R.periodo_por_dias(d, 15) for d in (-3, 10, 11, 15, 16, 30, 31)] == \
-        [P.OPTIMO, P.OPTIMO, P.ACEPTABLE, P.ACEPTABLE, P.CRITICO, P.CRITICO, P.PENDIENTE]
+def test_gracia_especial_usa_su_suspension():
+    s = R.dias_suspension(2, 3, 1, 31, 23)          # vence día 3, se suspende el 26
+    assert s == 25
+    assert R.periodo_de_pago(25, s) == P.ACEPTABLE  # pagó el día 26 (su día de suspensión)
+    assert R.periodo_de_pago(26, s) == P.CRITICO    # pagó el día 27
+    assert R.periodo_de_pago(39, s) == P.CRITICO
+    assert R.periodo_de_pago(40, s) == P.PENDIENTE
 
 
-def test_corte_none_usa_15():
+def test_optimo_acotado_por_suspension():
+    s = R.dias_suspension(0, 1, 1, 31, 5)           # suspensión al día 5
+    assert R.periodo_de_pago(5, s) == P.OPTIMO
+    assert R.periodo_de_pago(6, s) == P.CRITICO
+
+
+def test_vencimiento_invalido_usa_diapago():
+    for dif in (None, -13, 32):
+        assert R.desfase_vencimiento(dif, 3, 1, 31) == 2
+    assert R.desfase_vencimiento(None, 31, 1, 28) == 27   # febrero: acota a fin de mes
+    assert R.desfase_vencimiento(None, 2, 15, 31) == 0    # cae antes de la emisión
+    assert R.desfase_vencimiento(None, None, 1, 31) == 1  # diapago nulo → 2
+    assert R.desfase_vencimiento(None, 0, 1, 31) == 1     # diapago 0 → 2
+    assert R.desfase_vencimiento(0, 3, 1, 31) == 0 and R.desfase_vencimiento(31, 3, 1, 31) == 31
+
+
+def test_diapago_efectivo():
+    assert R.diapago_efectivo(None) == 2 and R.diapago_efectivo(0) == 2
+    assert R.diapago_efectivo(-1) == 2 and R.diapago_efectivo(5) == 5
+
+
+def test_corte_nulo_es_15():
     assert R.corte_efectivo(None) == 15
-    assert R.periodo_por_dias(15, None) == P.ACEPTABLE
+    assert R.dias_suspension(1, 2, 1, 31, None) == 16
 
 
-def test_clasificar_con_corte_none_no_falla():
-    r = PeriodoClasificador.clasificar("No pagado", None, date(2026, 1, 1), None, hoy=date(2026, 1, 10))
-    assert r == P.EN_PLAZO
+def test_de_fechas():
+    assert R.dias_suspension_de_fechas(date(2026, 2, 1), None, 31, 15) == 27 + 15
+    assert R.dias_suspension_de_fechas(date(2026, 12, 1), date(2026, 12, 3), 3, 23) == 25
+
+
+def test_mora():
+    assert R.dias_mora(16, 16) == 0 and R.dias_mora(17, 16) == 1 and R.dias_mora(20, 16) == 4
+    assert R.dias_mora(-3, 16) == 0
+
+
+def test_constantes():
+    assert R.DIAS_OPTIMO == 10 and R.DIA_PAGO_DEFECTO == 2
+    assert R.VENCIMIENTO_MAX_DIAS == 31 and R.DIAS_CRITICO_TRAS_SUSPENSION == 14
 
 
 def test_pesos_y_umbrales():

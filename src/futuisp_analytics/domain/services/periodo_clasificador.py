@@ -1,7 +1,7 @@
 """Servicio de dominio para clasificación de períodos de pago."""
 from datetime import date, datetime
 
-from futuisp_analytics.domain.services.reglas_pago import corte_efectivo, periodo_por_dias
+from futuisp_analytics.domain.services.reglas_pago import periodo_de_pago
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
 
 
@@ -9,15 +9,14 @@ class PeriodoClasificador:
     """
     Servicio de dominio que clasifica el período de pago de una factura.
 
-    Con pago, según los días entre emisión y pago (precedencia exacta):
-    - dias <= 10: OPTIMO (incluye pagos adelantados, dias < 0)
-    - dias <= corte: ACEPTABLE
-    - dias <= 30: CRITICO
+    Con d = días entre emisión y pago y s = días de suspensión del cliente:
+    - d < 10 y d <= s: OPTIMO (incluye pagos adelantados)
+    - d <= s: ACEPTABLE (día 11 hasta el día de suspensión incluido)
+    - d <= s + 14: CRITICO
     - si no: PENDIENTE
-    Un dia_corte None se trata como 15.
 
-    Sin pago: EN_PLAZO si no está pagada y aún no supera el corte; si no,
-    PENDIENTE (estado "No pagado") o SIN_PAGO.
+    Sin pago: EN_PLAZO si no está pagada y aún no supera su día de suspensión;
+    si no, PENDIENTE (estado "No pagado") o SIN_PAGO.
     """
 
     @staticmethod
@@ -25,7 +24,7 @@ class PeriodoClasificador:
         estado_factura: str,
         fecha_pago: date | datetime | None,
         fecha_emision: date,
-        dia_corte: int | None,
+        dias_susp: int,
         hoy: date | None = None,
     ) -> PeriodoPago:
         """
@@ -35,7 +34,7 @@ class PeriodoClasificador:
             estado_factura: Estado de la factura ("Pagado", "No pagado", etc.)
             fecha_pago: Fecha en que se realizó el pago (puede ser None)
             fecha_emision: Fecha de emisión de la factura
-            dia_corte: Día límite de corte para el cliente
+            dias_susp: Días desde la emisión hasta la suspensión del cliente
             hoy: Fecha de referencia (default: hoy)
             
         Returns:
@@ -46,7 +45,7 @@ class PeriodoClasificador:
         if fecha_pago is None:
             hoy = hoy or date.today()
             if (
-                (hoy - fecha_emision).days <= corte_efectivo(dia_corte)
+                (hoy - fecha_emision).days <= dias_susp
                 and (estado_factura or "").strip().lower() != "pagado"
             ):
                 return PeriodoPago.EN_PLAZO
@@ -61,4 +60,4 @@ class PeriodoClasificador:
         # Calcular días transcurridos desde emisión
         dias_transcurridos = (fecha_pago - fecha_emision).days
         
-        return periodo_por_dias(dias_transcurridos, dia_corte)
+        return periodo_de_pago(dias_transcurridos, dias_susp)
