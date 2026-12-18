@@ -67,7 +67,7 @@
 
 ---
 
-### Tarea 1: Regla de dominio por fecha de suspensión y población
+### Task 1: Regla de dominio por fecha de suspensión y población
 
 **Archivos:**
 - Modificar: `src/futuisp_analytics/domain/services/reglas_pago.py`
@@ -178,7 +178,7 @@ def test_propiedades():
 
 ---
 
-### Tarea 2: SQL de la regla y filtro de población
+### Task 2: SQL de la regla y filtro de población
 
 **Archivos:**
 - Modificar: `src/futuisp_analytics/infrastructure/database/sql_periodo.py`
@@ -247,7 +247,7 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
 ---
 
-### Tarea 3: Ranking global y estadísticas
+### Task 3: Ranking global y estadísticas
 
 **Archivos:**
 - Modificar: `src/futuisp_analytics/infrastructure/database/queries/ranking.py`
@@ -287,7 +287,7 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
 ---
 
-### Tarea 4: Métricas del mes, análisis anual, historial y top
+### Task 4: Métricas del mes, análisis anual, historial y top
 
 **Archivos:**
 - Modificar: `src/futuisp_analytics/infrastructure/database/repositories/factura_repository_impl.py`
@@ -325,7 +325,7 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
 ---
 
-### Tarea 5: Endpoints de analytics con `poblacion`
+### Task 5: Endpoints de analytics con `poblacion`
 
 **Archivos:**
 - Modificar: `src/futuisp_analytics/interfaces/api/v1/endpoints/analytics.py`
@@ -363,7 +363,7 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
 ---
 
-### Tarea 6: Churn — hechos con vencimiento y variables por suspensión
+### Task 6: Churn — hechos con vencimiento y variables por suspensión
 
 **Archivos:**
 - Modificar: `src/futuisp_analytics/infrastructure/ml/hechos_churn.py` (extraer `vencimiento`)
@@ -413,7 +413,7 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
 ---
 
-### Tarea 7: Churn — población, jobs, metadata, CLI y API de ML
+### Task 7: Churn — población, jobs, metadata, CLI y API de ML
 
 **Archivos:**
 - Modificar en `src/futuisp_analytics/application/churn/`:
