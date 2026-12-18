@@ -38,3 +38,16 @@ MikroWisp **borra** la historia de señal de más de unos 90 días. Si nadie la 
 - Potencia `rx_power` baja (< −27 dBm) o que se degrada en el tiempo.
 - Número de caídas y tiempo offline.
 - Tickets de soporte combinados con mala señal: un cliente insatisfecho con servicio malo.
+
+## Actualización 2026-12-18: decisión de aplazar
+
+El usuario decidió dejar la captura de ONU para el futuro. Hechos medidos el 2026-12-17, en solo lectura:
+
+- **La fuente está viva.** `olt_onu_history` tenía lecturas de minutos antes de la consulta (máximo 16:55). Unas 395k filas por día: 5.406 ONU y unas 73 lecturas por ONU al día. Columnas: `rx_power`, `onu_tx_power`, `onu_temperature`, `onu_voltage`, `onu_laser_bias`, `status`.
+- **Eventos.** `olt_onu_events` va desde 2026-09-17 y tiene unos 526k eventos (`dying_gasp`, `los`, `losi`, `online`, `offline`), con las fechas `detected_at` y `ocurrido_en`.
+- **La base se pisa cada noche** con la copia de producción. Ningún dato propio puede vivir en ella.
+- **Opciones de almacenamiento evaluadas:**
+  - parquet en nuestro volumen (recomendado; unos 50 MB al año para el resumen diario);
+  - base de datos propia, solo si otros sistemas van a consultar los datos con SQL.
+- **Retención recomendada:** resumen diario por cliente sin límite (mínimo 3 años); lecturas crudas entre 90 y 180 días; eventos sin límite.
+- **Coste de esperar.** Al arrancar se podrán recuperar solo los últimos ~90 días. Todo lo anterior a esa ventana se pierde para siempre.
