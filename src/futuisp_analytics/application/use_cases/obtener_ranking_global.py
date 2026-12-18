@@ -5,6 +5,7 @@ from typing import Any, Dict
 from futuisp_analytics.application.ports.cache import CachePort
 from futuisp_analytics.application.ports.ranking_repository import RankingRepository
 from futuisp_analytics.application.services.scoring_polars import agregar_score
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 _COLUMNAS_SALIDA = [
     "usuario_id", "nombre", "cedula", "telefono", "correo", "direccion", "estado",
@@ -22,10 +23,10 @@ def _normalizar(buscar: str | None) -> str | None:
     return (buscar or "").strip() or None
 
 
-def clave_snapshot(buscar: str | None, solo_estandar: bool) -> str:
+def clave_snapshot(buscar: str | None, poblacion: Poblacion) -> str:
     buscar = _normalizar(buscar)
     parte = buscar.lower() if buscar else "all"
-    return f"ranking:snapshot:{parte}:std{1 if solo_estandar else 0}"
+    return f"ranking:snapshot:{parte}:pob:{poblacion.value}"
 
 
 class ObtenerRankingGlobal:
@@ -36,28 +37,28 @@ class ObtenerRankingGlobal:
         self.cache = cache
         self.umbral_minimo = umbral_minimo
 
-    async def snapshot(self, buscar: str | None, solo_estandar: bool) -> list[dict]:
+    async def snapshot(self, buscar: str | None, poblacion: Poblacion) -> list[dict]:
         """Usuarios con score, ordenados de peor a mejor (score asc, id asc)."""
         buscar = _normalizar(buscar)
-        key = clave_snapshot(buscar, solo_estandar)
+        key = clave_snapshot(buscar, poblacion)
         cached = await self.cache.get(key)
         if cached is not None:
             return cached
         if buscar is not None:
             # Consulta filtrada y barata: sin lock (mantiene _locks acotado).
-            return await self._calcular(key, buscar, solo_estandar)
+            return await self._calcular(key, buscar, poblacion)
 
         lock = _locks.setdefault(key, asyncio.Lock())
         async with lock:
             cached = await self.cache.get(key)
             if cached is not None:
                 return cached
-            return await self._calcular(key, None, solo_estandar)
+            return await self._calcular(key, None, poblacion)
 
     async def _calcular(
-        self, key: str, buscar: str | None, solo_estandar: bool
+        self, key: str, buscar: str | None, poblacion: Poblacion
     ) -> list[dict]:
-        df = await self.repo.obtener_contadores(buscar, solo_estandar, self.umbral_minimo)
+        df = await self.repo.obtener_contadores(buscar, poblacion, self.umbral_minimo)
         if df.height == 0:
             filas: list[dict] = []
         else:
@@ -77,12 +78,12 @@ class ObtenerRankingGlobal:
         orden: str = "peor",
         buscar: str | None = None,
         nivel_riesgo: str | None = None,
-        solo_estandar: bool = True,
+        poblacion: Poblacion = Poblacion.CON_GRACIA,
     ) -> Dict[str, Any]:
         pagina = max(1, pagina)
         por_pagina = min(_MAX_POR_PAGINA, max(1, por_pagina))
         buscar = _normalizar(buscar)
-        filas = await self.snapshot(buscar, solo_estandar)
+        filas = await self.snapshot(buscar, poblacion)
 
         if nivel_riesgo:
             nivel = nivel_riesgo.upper()
@@ -101,15 +102,17 @@ class ObtenerRankingGlobal:
             "filtros": {
                 "buscar": buscar,
                 "nivel_riesgo": nivel_riesgo,
-                "solo_estandar": solo_estandar,
+                "poblacion": poblacion.value,
+                "solo_estandar": poblacion is Poblacion.ESTANDAR,
             },
             "usuarios": filas[inicio:inicio + por_pagina],
         }
 
-    async def estadisticas(self, solo_estandar: bool) -> Dict[str, Any]:
-        usuarios = await self.snapshot(None, solo_estandar)
+    async def estadisticas(self, poblacion: Poblacion) -> Dict[str, Any]:
+        usuarios = await self.snapshot(None, poblacion)
         return {
-            "solo_estandar": solo_estandar,
+            "poblacion": poblacion.value,
+            "solo_estandar": poblacion is Poblacion.ESTANDAR,
             "total_usuarios": len(usuarios),
             "por_nivel_riesgo": {
                 n: sum(1 for u in usuarios if u["nivel_riesgo"] == n) for n in _NIVELES

@@ -4,6 +4,7 @@ import json
 import polars as pl
 import pytest
 
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.application.use_cases.obtener_ranking_global import (
     ObtenerRankingGlobal,
     clave_snapshot,
@@ -28,7 +29,7 @@ class RepoFalso:
         self.df = df
         self.llamadas = 0
 
-    async def obtener_contadores(self, buscar, solo_estandar, umbral):
+    async def obtener_contadores(self, buscar, poblacion, umbral):
         self.llamadas += 1
         await asyncio.sleep(0.01)
         return self.df
@@ -77,8 +78,9 @@ FILAS = [(1, 6, 0, 0, 0), (2, 3, 0, 3, 0), (3, 0, 0, 0, 6), (4, 6, 0, 0, 0), (5,
 
 
 def test_clave_snapshot():
-    assert clave_snapshot(None, True) == "ranking:snapshot:all:std1"
-    assert clave_snapshot("ab", False) == "ranking:snapshot:ab:std0"
+    assert clave_snapshot(None, Poblacion.CON_GRACIA) == "ranking:snapshot:all:pob:con_gracia"
+    assert clave_snapshot("ab", Poblacion.TODOS) == "ranking:snapshot:ab:pob:todos"
+    assert clave_snapshot(None, Poblacion.ESTANDAR) != clave_snapshot(None, Poblacion.TODOS)
 
 
 @pytest.mark.asyncio
@@ -86,14 +88,14 @@ async def test_segunda_llamada_no_consulta_bd():
     caso, repo = _caso(FILAS)
     await caso.execute(pagina=1, por_pagina=2)
     await caso.execute(pagina=2, por_pagina=2)
-    await caso.estadisticas(True)
+    await caso.estadisticas(Poblacion.CON_GRACIA)
     assert repo.llamadas == 1
 
 
 @pytest.mark.asyncio
 async def test_buscar_distinto_no_comparte_snapshot():
     caso, repo = _caso(FILAS)
-    assert clave_snapshot("a", True) != clave_snapshot("b", True)
+    assert clave_snapshot("a", Poblacion.ESTANDAR) != clave_snapshot("b", Poblacion.ESTANDAR)
     await caso.execute(buscar="a")
     await caso.execute(buscar="b")
     assert repo.llamadas == 2
@@ -132,17 +134,18 @@ async def test_tipos_nativos_desde_cache():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("solo_estandar", [True, False])
-async def test_vacio(solo_estandar):
+@pytest.mark.parametrize("poblacion", list(Poblacion))
+async def test_vacio(poblacion):
     caso, _ = _caso([])
     caso.repo.df = pl.DataFrame()
-    res = await caso.execute(buscar="x", solo_estandar=solo_estandar)
+    res = await caso.execute(buscar="x", poblacion=poblacion)
     assert res["total_usuarios"] == 0
     assert res["usuarios"] == []
     assert res["filtros"] == {
-        "buscar": "x", "nivel_riesgo": None, "solo_estandar": solo_estandar,
+        "buscar": "x", "nivel_riesgo": None, "poblacion": poblacion.value,
+        "solo_estandar": poblacion is Poblacion.ESTANDAR,
     }
-    stats = await caso.estadisticas(solo_estandar)
+    stats = await caso.estadisticas(poblacion)
     assert stats["total_usuarios"] == 0
     assert stats["score_promedio_general"] == 0
 
@@ -150,7 +153,7 @@ async def test_vacio(solo_estandar):
 @pytest.mark.asyncio
 async def test_concurrencia_una_consulta():
     caso, repo = _caso(FILAS)
-    await asyncio.gather(*(caso.snapshot(None, True) for _ in range(5)))
+    await asyncio.gather(*(caso.snapshot(None, Poblacion.ESTANDAR) for _ in range(5)))
     assert repo.llamadas == 1
 
 
@@ -166,9 +169,9 @@ async def test_filtra_nivel_riesgo():
 @pytest.mark.asyncio
 async def test_estadisticas_claves():
     caso, _ = _caso(FILAS)
-    s = await caso.estadisticas(True)
+    s = await caso.estadisticas(Poblacion.ESTANDAR)
     assert set(s) == {
-        "solo_estandar", "total_usuarios", "por_nivel_riesgo", "score_promedio_general",
+        "poblacion", "solo_estandar", "total_usuarios", "por_nivel_riesgo", "score_promedio_general",
         "facturas_totales", "facturas_puntuales", "facturas_morosas",
     }
     assert s["total_usuarios"] == 5
@@ -177,8 +180,8 @@ async def test_estadisticas_claves():
 
 @pytest.mark.asyncio
 async def test_buscar_normalizado():
-    assert clave_snapshot("  juan ", True) == clave_snapshot("JUAN", True) == clave_snapshot("juan", True)
-    assert clave_snapshot("   ", True) == "ranking:snapshot:all:std1"
+    assert clave_snapshot("  juan ", Poblacion.ESTANDAR) == clave_snapshot("JUAN", Poblacion.ESTANDAR) == clave_snapshot("juan", Poblacion.ESTANDAR)
+    assert clave_snapshot("   ", Poblacion.ESTANDAR) == "ranking:snapshot:all:pob:estandar"
     caso, repo = _caso(FILAS)
     res = await caso.execute(buscar="   ")
     assert res["filtros"]["buscar"] is None
@@ -195,10 +198,10 @@ async def test_locks_acotados():
 
     caso, _ = _caso(FILAS)
     for q in ("a", "b", "c", "d"):
-        await caso.snapshot(q, True)
+        await caso.snapshot(q, Poblacion.ESTANDAR)
     assert not [k for k in m._locks if ":a:" in k or ":b:" in k or ":c:" in k or ":d:" in k]
-    await caso.snapshot(None, True)
-    assert set(m._locks) <= {"ranking:snapshot:all:std1", "ranking:snapshot:all:std0"}
+    await caso.snapshot(None, Poblacion.ESTANDAR)
+    assert set(m._locks) <= {f"ranking:snapshot:all:pob:{p.value}" for p in Poblacion}
 
 
 @pytest.mark.asyncio

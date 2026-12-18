@@ -3,6 +3,8 @@ from typing import Protocol
 
 import polars as pl
 
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
+
 
 class RankingRepository(Protocol):
     """Provee los contadores de facturas por usuario para el ranking.
@@ -11,5 +13,5 @@ class RankingRepository(Protocol):
     """
 
     async def obtener_contadores(
-        self, buscar: str | None, solo_estandar: bool, umbral: int
+        self, buscar: str | None, poblacion: Poblacion, umbral: int
     ) -> pl.DataFrame: ...

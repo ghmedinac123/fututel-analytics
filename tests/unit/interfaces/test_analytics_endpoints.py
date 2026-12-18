@@ -14,8 +14,8 @@ class CasoUsoFalso:
         self.args = kwargs
         return {"filtros": {"orden": kwargs["orden"]}, "datos": []}
 
-    async def estadisticas(self, solo_estandar):
-        return {"total_usuarios": 0, "solo_estandar": solo_estandar}
+    async def estadisticas(self, poblacion):
+        return {"total_usuarios": 0, "poblacion": poblacion.value}
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def test_ranking_buscar_demasiado_largo_422(client):
 def test_stats_delega_en_caso_de_uso(client):
     r = client.get("/api/v1/analytics/global-stats?solo_estandar=false")
     assert r.status_code == 200
-    assert r.json() == {"total_usuarios": 0, "solo_estandar": False}
+    assert r.json() == {"total_usuarios": 0, "poblacion": "todos"}
 
 
 def test_cache_clear_invalida_tambien_el_memo(monkeypatch):

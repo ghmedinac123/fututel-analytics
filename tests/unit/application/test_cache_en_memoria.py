@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.application.services.cache_en_memoria import CacheConMemo
 from futuisp_analytics.application.use_cases.obtener_ranking_global import (
     ObtenerRankingGlobal,
@@ -33,14 +34,14 @@ class Reloj:
         return self.t
 
 
-K = "ranking:snapshot:all:std1"
+K = "ranking:snapshot:all:pob:estandar"
 
 
 @pytest.mark.asyncio
 async def test_peticiones_frias_concurrentes_con_redis_caido_calculan_una_vez():
     repo = RepoFalso(_df(FILAS))
     caso = ObtenerRankingGlobal(repo, CacheConMemo(CacheCaida()), 3)
-    res = await asyncio.gather(*[caso.snapshot(None, True) for _ in range(5)])
+    res = await asyncio.gather(*[caso.snapshot(None, Poblacion.ESTANDAR) for _ in range(5)])
     assert repo.llamadas == 1
     assert all(r == res[0] for r in res)
 

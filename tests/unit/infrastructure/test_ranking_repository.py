@@ -4,6 +4,7 @@ from decimal import Decimal
 import polars as pl
 import pytest
 
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.database.repositories.ranking_repository_impl import (
     RankingRepositoryImpl,
 )
@@ -49,7 +50,7 @@ FILAS = [
 @pytest.mark.asyncio
 async def test_rellenos_y_telefono():
     sesion = _Session(FILAS)
-    df = await RankingRepositoryImpl(sesion).obtener_contadores("x", True, 6)
+    df = await RankingRepositoryImpl(sesion).obtener_contadores("x", Poblacion.ESTANDAR, 6)
     assert sesion.params["umbral"] == 6
     assert df["cedula"].to_list() == ["Sin cédula", "99", "98"]
     assert df["telefono"].to_list() == ["300", "222", "Sin teléfono"]
@@ -60,7 +61,7 @@ async def test_rellenos_y_telefono():
 
 @pytest.mark.asyncio
 async def test_json_con_tipos_nativos():
-    df = await RankingRepositoryImpl(_Session(FILAS)).obtener_contadores(None, False, 6)
+    df = await RankingRepositoryImpl(_Session(FILAS)).obtener_contadores(None, Poblacion.TODOS, 6)
     datos = json.loads(json.dumps(df.to_dicts(), default=str))
     assert isinstance(datos[0]["dias_mora_promedio"], float)
     for col in ("total_facturas", "facturas_optimas", "facturas_aceptables",
@@ -71,5 +72,5 @@ async def test_json_con_tipos_nativos():
 
 @pytest.mark.asyncio
 async def test_sin_filas_devuelve_dataframe_vacio():
-    df = await RankingRepositoryImpl(_Session([])).obtener_contadores(None, True, 6)
+    df = await RankingRepositoryImpl(_Session([])).obtener_contadores(None, Poblacion.CON_GRACIA, 6)
     assert df.height == 0

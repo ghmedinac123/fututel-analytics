@@ -1,62 +1,86 @@
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
+from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import (
+    filtro_poblacion_sql,
+)
 from futuisp_analytics.infrastructure.database.queries.ranking import (
     construir_query_ranking,
 )
-from futuisp_analytics.infrastructure.database.sql_periodo import sql_periodo
-from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import (
-    filtro_estandar_sql,
+from futuisp_analytics.infrastructure.database.sql_periodo import (
+    SQL_DIA_EMISION,
+    SQL_DIAS_MES,
+    SQL_DIF_VENC,
+    sql_dias_mora,
+    sql_dias_suspension,
+    sql_periodo,
+)
+
+DIAS = "DATEDIFF(op.fecha_pago, f.emitido)"
+PAGADO = "op.fecha_pago IS NOT NULL"
+SUSP = sql_dias_suspension(
+    SQL_DIF_VENC, "av.diapago", SQL_DIA_EMISION, SQL_DIAS_MES, "av.corteautomatico"
 )
 
 
-def test_query_incluye_filtro_estandar():
-    sql, _ = construir_query_ranking(None, True)
-    assert filtro_estandar_sql("u", "av") in sql
+def test_query_filtra_estandar():
+    sql, _ = construir_query_ranking(None, Poblacion.ESTANDAR)
+    assert filtro_poblacion_sql(Poblacion.ESTANDAR, "u", "av") in sql
 
 
-def test_query_sin_filtro_si_false():
-    sql, _ = construir_query_ranking(None, False)
-    assert filtro_estandar_sql("u", "av") not in sql
-    assert "NOT EXISTS" not in sql
+def test_query_con_gracia_solo_excluye_credito():
+    sql, _ = construir_query_ranking(None, Poblacion.CON_GRACIA)
+    assert "NOT EXISTS (SELECT 1 FROM credito" in sql
+    assert "av.diapago = 2" not in sql
 
 
-def test_optimo_incluye_adelantados():
-    sql, _ = construir_query_ranking(None, True)
-    assert "BETWEEN 0 AND 10" not in sql
-    assert "< 10" in sql
+def test_query_todos_sin_filtro():
+    sql, _ = construir_query_ranking(None, Poblacion.TODOS)
+    assert "credito" not in sql
 
 
-def test_excluye_en_plazo():
-    sql, _ = construir_query_ranking(None, True)
-    assert "op.fecha_pago IS NULL AND LOWER(TRIM(f.estado)) <> 'pagado' AND DATEDIFF(CURDATE(), f.emitido)" in sql
-    assert "COALESCE(av.corteautomatico, 15)" in sql
+def test_lee_columnas_de_suspension_real():
+    sql, _ = construir_query_ranking(None, Poblacion.ESTANDAR)
+    assert "f.vencimiento" in sql
+    assert "av.diapago" in sql
+    assert "DATEDIFF(op.fecha_pago, f.emitido)" in sql
+
+
+def test_excluye_en_plazo_con_suspension_real():
+    sql, _ = construir_query_ranking(None, Poblacion.ESTANDAR)
+    assert (
+        "NOT (op.fecha_pago IS NULL AND LOWER(TRIM(f.estado)) <> 'pagado' "
+        f"AND DATEDIFF(CURDATE(), f.emitido) <= {SUSP})"
+    ) in sql
+
+
+def test_en_plazo_excluye_solo_si_no_pagado():
+    sql, _ = construir_query_ranking(None, Poblacion.ESTANDAR)
+    assert "LOWER(TRIM(f.estado)) <> 'pagado'" in sql
+
+
+def test_un_solo_case_de_periodo_con_suspension_real():
+    sql, _ = construir_query_ranking(None, Poblacion.ESTANDAR)
+    assert sql.count(sql_periodo(DIAS, SUSP, PAGADO)) == 1
+
+
+def test_mora_promedio_usa_sql_dias_mora():
+    sql, _ = construir_query_ranking(None, Poblacion.ESTANDAR)
+    assert f"AVG({sql_dias_mora('t.dias', 't.susp', 't.pagado')})" in sql
+    assert f"{SUSP} AS susp" in sql
+    assert "AS corte" not in sql
 
 
 def test_buscar_agrega_parametro():
-    sql, params = construir_query_ranking("juan", False)
+    sql, params = construir_query_ranking("juan", Poblacion.TODOS)
     assert params["buscar"] == "%juan%"
     assert ":umbral" in sql
 
 
-def test_en_plazo_excluye_solo_si_no_pagado():
-    sql, _ = construir_query_ranking(None, True)
-    assert "LOWER(TRIM(f.estado)) <> 'pagado'" in sql
-
-
-def test_un_solo_case_de_periodo():
-    sql, _ = construir_query_ranking(None, True)
-    esperado = sql_periodo(
-        "DATEDIFF(op.fecha_pago, f.emitido)",
-        "(COALESCE(av.corteautomatico, 15) + 1)",
-        "op.fecha_pago IS NOT NULL",
-    )
-    assert sql.count(esperado) == 1
-
-
 def test_sin_fechas():
-    sql, params = construir_query_ranking("x", True)
+    sql, params = construir_query_ranking("x", Poblacion.ESTANDAR)
     assert "fecha_inicio" not in sql and "fecha_fin" not in sql
     assert "fecha_inicio" not in params and "fecha_fin" not in params
 
 
 def test_buscar_escapa_comodines_like():
-    _, params = construir_query_ranking(r"ju_an%x\y", True)
+    _, params = construir_query_ranking(r"ju_an%x\y", Poblacion.ESTANDAR)
     assert params["buscar"] == r"%ju\_an\%x\\y%"

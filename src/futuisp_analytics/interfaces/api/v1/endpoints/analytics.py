@@ -8,6 +8,7 @@ from futuisp_analytics.application.use_cases.obtener_analisis_anual import Obten
 from futuisp_analytics.application.use_cases.obtener_historial_usuario import ObtenerHistorialUsuario
 from futuisp_analytics.application.use_cases.obtener_metricas_mes import ObtenerMetricasMes
 from futuisp_analytics.application.use_cases.obtener_ranking_global import ObtenerRankingGlobal
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.application.ports.cache import CachePort
 from futuisp_analytics.application.services.cache_en_memoria import CacheConMemo
 from futuisp_analytics.infrastructure.cache.redis_cache import redis_cache
@@ -263,7 +264,7 @@ async def obtener_ranking_global_endpoint(
         orden=orden,
         buscar=buscar,
         nivel_riesgo=nivel_riesgo,
-        solo_estandar=solo_estandar,
+        poblacion=Poblacion.ESTANDAR if solo_estandar else Poblacion.TODOS,
     )
 
 
@@ -293,4 +294,6 @@ async def obtener_estadisticas_globales(
         "facturas_morosas": 146000
     }
     """
-    return await use_case.estadisticas(solo_estandar)
+    return await use_case.estadisticas(
+        Poblacion.ESTANDAR if solo_estandar else Poblacion.TODOS
+    )

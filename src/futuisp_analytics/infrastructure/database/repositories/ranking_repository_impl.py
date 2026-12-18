@@ -3,6 +3,7 @@ import polars as pl
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.database.dataframe import resultado_a_dataframe
 from futuisp_analytics.infrastructure.database.queries.ranking import (
     construir_query_ranking,
@@ -24,9 +25,9 @@ class RankingRepositoryImpl:
         self.session = session
 
     async def obtener_contadores(
-        self, buscar: str | None, solo_estandar: bool, umbral: int
+        self, buscar: str | None, poblacion: Poblacion, umbral: int
     ) -> pl.DataFrame:
-        sql, params = construir_query_ranking(buscar, solo_estandar)
+        sql, params = construir_query_ranking(buscar, poblacion)
         params["umbral"] = umbral
         result = await self.session.execute(text(sql), params)
         df = resultado_a_dataframe(result)
