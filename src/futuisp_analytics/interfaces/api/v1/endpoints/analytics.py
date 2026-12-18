@@ -25,7 +25,7 @@ from futuisp_analytics.interfaces.api.v1.schemas import MetricasMesResponse
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
-SOLO_ESTANDAR_DESC = "Obsoleto: use `poblacion`"
+SOLO_ESTANDAR_DESC = "Obsoleto: use `poblacion` (true = estandar, false = todos)"
 POBLACION_DESC = (
     "Población de clientes: `estandar` (diapago=2 y corteautomatico=15, sin promesa de pago), "
     "`con_gracia` (cualquier plantilla, sin promesa de pago; por defecto) o `todos` (sin filtro). "

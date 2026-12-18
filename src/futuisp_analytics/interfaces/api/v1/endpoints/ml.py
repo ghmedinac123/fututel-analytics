@@ -117,7 +117,10 @@ async def predecir_churn_batch(
     ),
     limit: int | None = Query(None, ge=1, le=1000),
     solo_estandar: bool = Query(True, description=DESC_SOLO_ESTANDAR),
-    poblacion: Poblacion | None = Query(None, description=DESC_SOLO_ESTANDAR),
+    poblacion: Poblacion | None = Query(
+        None,
+        description="Ignorado: la población la fija el modelo; ver `poblacion` en /ml/model/info",
+    ),
     consultas: ConsultasChurn = Depends(get_consultas),
 ):
     """Clientes en riesgo según las últimas predicciones, de mayor a menor probabilidad."""

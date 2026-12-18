@@ -64,9 +64,27 @@ def test_main_ok_imprime_resumen(sin_bd, monkeypatch, tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
+    ("accion", "flags", "esperada"),
+    [
+        ("entrenar", [], Poblacion.CON_GRACIA),
+        ("puntuar", [], None),
+    ],
+)
+def test_poblacion_sin_flags(sin_bd, monkeypatch, tmp_path, accion, flags, esperada):
+    recibidas = []
+
+    async def captura(fuente, almacen, hoy, poblacion, **kwargs):
+        recibidas.append(poblacion)
+        return {}
+
+    monkeypatch.setattr(jobs, accion, captura)
+    assert cli.main([accion, "--models-dir", str(tmp_path), *flags]) == 0
+    assert recibidas == [esperada]
+
+
+@pytest.mark.parametrize(
     ("flags", "esperada"),
     [
-        ([], Poblacion.CON_GRACIA),
         (["--todos"], Poblacion.TODOS),
         (["--poblacion", "estandar"], Poblacion.ESTANDAR),
         (["--todos", "--poblacion", "estandar"], Poblacion.ESTANDAR),

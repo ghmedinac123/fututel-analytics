@@ -18,6 +18,7 @@ from futuisp_analytics.application.churn.entrenamiento import (
     entrenar as entrenar_modelo,
 )
 from futuisp_analytics.application.churn.hechos import FuenteHechosChurn, HechosChurn
+from futuisp_analytics.application.churn.poblacion_modelo import poblacion_de_metadata  # noqa: F401 (reexport)
 from futuisp_analytics.application.churn.puntuacion import puntuar as puntuar_foto
 from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
@@ -107,15 +108,6 @@ async def entrenar(
             hechos, resultado.modelo, resultado.umbrales, version, almacen, hoy, poblacion
         )
     return resumen
-
-
-def poblacion_de_metadata(meta: dict) -> Poblacion:
-    """Población con la que se entrenó un modelo; los modelos antiguos solo traen `solo_estandar`."""
-    if meta.get("poblacion") is not None:
-        return Poblacion(meta["poblacion"])
-    if meta.get("solo_estandar") is not None:
-        return Poblacion.resolver(None, meta["solo_estandar"])
-    return Poblacion.ESTANDAR
 
 
 async def puntuar(

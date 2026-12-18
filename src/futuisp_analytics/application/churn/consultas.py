@@ -7,7 +7,7 @@ from typing import Protocol
 import polars as pl
 
 from futuisp_analytics.application.churn.evaluacion import RECOMENDACIONES
-from futuisp_analytics.application.churn.jobs import poblacion_de_metadata
+from futuisp_analytics.application.churn.poblacion_modelo import poblacion_de_metadata
 from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 logger = logging.getLogger(__name__)

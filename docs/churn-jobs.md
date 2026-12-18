@@ -9,7 +9,7 @@ calculadas.
 - `puntuar`: puntúa la base actual con el modelo promovido y escribe las predicciones.
 - `entrenar`: entrena el modelo, lo compara con la línea base y lo promueve solo si pasa la puerta. Si el modelo se promueve, `entrenar` puntúa automáticamente.
 
-Opciones: `--todos`, `--optuna N`, `--archivar-legado`, `--models-dir PATH`.
+Opciones: `--poblacion {estandar,con_gracia,todos}`, `--todos`, `--optuna N`, `--archivar-legado`, `--models-dir PATH`.
 
 ## Comando
 
@@ -53,8 +53,8 @@ entrenamiento), así que basta con un ciclo mensual:
 - Día 1 a las 04:00, `entrenar`: si el modelo se promueve, puntúa automáticamente.
 - Día 1 a las 05:00, `puntuar`: por si el modelo no se promovió, puntúa con el modelo actual.
 
-`puntuar` usa la población con la que se entrenó el modelo vigente
-(si `--poblacion` o `--todos` contradicen al modelo, se avisa en el log y manda el modelo).
+`puntuar` usa siempre la población con la que se entrenó el modelo vigente;
+solo avisa en el log si `--poblacion` o `--todos` la contradicen (y manda el modelo).
 
 ### Población (`--poblacion`)
 
@@ -72,7 +72,9 @@ según su `solo_estandar`.
 
 **Primer despliegue de esta regla:** el modelo en producción se entrenó con `estandar` y la
 suspensión por días fijos. El primer `entrenar` tras desplegar estrena `con_gracia` y la
-suspensión real; hasta entonces `puntuar` sigue con `estandar`.
+suspensión real. Ese primer `entrenar` evalúa el modelo con la regla nueva; si la puerta de
+promoción lo rechaza, sigue vigente el modelo anterior (entrenado con la definición vieja de
+pagos puntuales/tardíos) y el cron mensual reintenta. Revisar `logs/churn_job.log`.
 Solo se conservan las 24 predicciones mensuales más recientes.
 
 ## Primer despliegue

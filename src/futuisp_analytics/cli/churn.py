@@ -38,11 +38,11 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
-def _poblacion(args: argparse.Namespace) -> Poblacion:
-    """`--poblacion` gana sobre `--todos`; sin flags, CON_GRACIA."""
+def _poblacion(args: argparse.Namespace) -> Poblacion | None:
+    """`--poblacion` gana sobre `--todos`; sin flags, None (entrenar usa CON_GRACIA)."""
     if args.poblacion is not None:
         return Poblacion(args.poblacion)
-    return Poblacion.TODOS if args.todos else Poblacion.CON_GRACIA
+    return Poblacion.TODOS if args.todos else None
 
 
 def _limitar_hilos() -> None:
@@ -67,7 +67,8 @@ async def _ejecutar(args: argparse.Namespace) -> dict:
             fuente = ExtractorHechosChurn(session)
             if args.accion == "entrenar":
                 return await jobs.entrenar(
-                    fuente, almacen, date.today(), poblacion, optuna_trials=args.optuna
+                    fuente, almacen, date.today(), poblacion or Poblacion.CON_GRACIA,
+                    optuna_trials=args.optuna
                 )
             return await jobs.puntuar(fuente, almacen, date.today(), poblacion)
     finally:

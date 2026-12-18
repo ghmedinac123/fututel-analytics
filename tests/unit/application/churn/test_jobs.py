@@ -1,4 +1,5 @@
 """Tests de los jobs de entrenamiento y puntuación con una fuente falsa."""
+import dataclasses
 import json
 from datetime import date, timedelta
 
@@ -162,3 +163,39 @@ async def test_entrenar_guarda_poblacion_en_metadata(tmp_path):
     )
     metas = {m["version"]: m for m in almacen.listar()}
     assert metas["v2"]["poblacion"] == "estandar" and metas["v2"]["solo_estandar"] is True
+
+
+@pytest.mark.asyncio
+async def test_puntuar_sin_poblacion_no_avisa(tmp_path, caplog):
+    almacen = AlmacenChurn(tmp_path)
+    fuente = FuenteFalsa()
+    await jobs.entrenar(
+        fuente, almacen, HOY, Poblacion.ESTANDAR, min_filas=1000, version="v1"
+    )
+    with caplog.at_level("WARNING"):
+        await jobs.puntuar(fuente, almacen, HOY)
+    assert "ignorada" not in caplog.text and not caplog.records
+
+
+@pytest.mark.asyncio
+async def test_puntuar_con_modelo_legado_usa_estandar(tmp_path):
+    almacen = AlmacenChurn(tmp_path)
+    fuente = FuenteFalsa()
+    await jobs.entrenar(fuente, almacen, HOY, min_filas=1000, version="v1")
+    modelo, meta = almacen.cargar_actual()
+    legado = {k: v for k, v in meta.items() if k != "poblacion"}
+    legado["solo_estandar"] = True
+    almacen.cargar_actual = lambda: (modelo, legado)
+    # Activos 1 y 2: el primero con crédito, el segundo con plantilla distinta.
+    clientes = fuente.hechos.clientes.with_columns(
+        credito=pl.when(pl.col("id") == 1).then(1).otherwise(pl.col("credito")).cast(pl.Int8),
+        diapago=pl.when(pl.col("id") == 2).then(5).otherwise(pl.col("diapago")),
+    )
+    fuente.hechos = dataclasses.replace(fuente.hechos, clientes=clientes)
+    resumen = await jobs.puntuar(fuente, almacen, HOY)
+    hechos = jobs.depurar(fuente.hechos)[0]
+    estandar = foto_actual(hechos, date(2026, 3, 1), Poblacion.ESTANDAR)
+    con_gracia = foto_actual(hechos, date(2026, 3, 1), Poblacion.CON_GRACIA)
+    assert resumen["filas"] == estandar.height < con_gracia.height
+    ids = set(almacen.cargar_predicciones()[0]["usuario_id"].to_list())
+    assert 1 not in ids and 2 not in ids
