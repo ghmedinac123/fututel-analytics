@@ -46,3 +46,36 @@ Medido el 2026-12-17 con datos reales (réplica de solo lectura). El modelo se e
 Retiros reales entre el 2026-12-17 y el 2027-02-15:
 - dentro del top 100 del modelo viejo;
 - dentro del top 100 del modelo nuevo de hoy.
+
+## Regla de suspensión real (2026-12-18)
+
+La regla de períodos pasa a usar la fecha de suspensión real de cada factura: vencimiento más los días de gracia del cliente (ver `2026-12-18-fecha-suspension-real-design.md`). Se midió con datos reales de la réplica, en solo lectura.
+
+### Score: facturas por período (ranking, clientes estándar, todo el historial)
+
+| Período | Regla anterior | Regla nueva | Cambio |
+|---|---|---|---|
+| ÓPTIMO (hasta el día 10) | 116.817 | 95.678 | −21.139 |
+| ACEPTABLE (del 11 a la suspensión) | 43.890 | 72.543 | +28.653 |
+| CRÍTICO (hasta 14 días tras la suspensión) | 25.351 | 17.888 | −7.463 |
+| PENDIENTE | 1.465 | 1.413 | −52 |
+
+- **Hacia dónde se mueven:** casi todo pasa de ÓPTIMO a ACEPTABLE (pagos del día 11) y de CRÍTICO a ACEPTABLE (pagos el mismo día de la suspensión).
+- **Clientes por población:** estándar 5.480, con gracia especial (el nuevo valor por defecto) 5.666, es decir 186 más, y todos 5.863.
+- **Ranking en frío:** estándar tarda 4,3 s con la regla anterior y 4,8 s con la nueva; todos, 3,0 s y 3,6 s. Queda dentro del +20 % permitido.
+
+### Churn con las variables nuevas (tramo de prueba, regla nueva)
+
+| Población | Modelo | PR-AUC | Lift del decil superior | Precisión top 100 |
+|---|---|---|---|---|
+| estándar | modelo vigente (2026-12-17) | 0,0538 | 1,64× | 11,75 % |
+| estándar | candidato reentrenado | 0,0532 | 1,78× | 11,75 % |
+| estándar | línea base | 0,0478 | 1,42× | 12,5 % |
+| con gracia | modelo vigente | 0,0535 | 1,66× | 12,5 % |
+| con gracia | candidato reentrenado (no promovido) | 0,0530 | 1,62× | 11,75 % |
+| con gracia | línea base | 0,0498 | 1,48× | 14,25 % |
+
+- **El modelo vigente aguanta la regla nueva.** Medido con las variables nuevas, rinde lo mismo que cuando se entrenó (PR-AUC 0,054), así que el desfase de definiciones no lo degrada.
+- **El candidato con gracia no se promueve.** La puerta lo rechazó porque la línea base, con la regla nueva, sube en el top 100 (14,25 %). La diferencia es de 2 a 3 clientes sobre 100: ruido.
+- **Qué queda en producción:** sigue el modelo vigente y el cron del 1 de cada mes reintenta.
+- **Lectura:** la fecha de suspensión real es buena señal por sí sola, porque la línea base mejora. El modelo no gana más con ella porque ya veía las facturas vencidas.
