@@ -1,0 +1,66 @@
+"""Clasificación por suspensión real en `FacturaRepositoryImpl._analisis_de_fila`."""
+from datetime import date, datetime
+from decimal import Decimal
+from types import SimpleNamespace
+
+from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
+from futuisp_analytics.infrastructure.database.repositories.factura_repository_impl import (
+    FacturaRepositoryImpl,
+)
+
+
+def _fila(**kw):
+    base = dict(
+        id=1, idcliente=7, nombre="Cliente", emitido=date(2026, 12, 1),
+        vencimiento=date(2026, 12, 2), diapago=2, corteautomatico=15,
+        fecha_primer_pago=None, estado="Pagado", total=Decimal("10"),
+        total_pagado=Decimal("10"), zona=1, operador_id=None,
+    )
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def _analizar(**kw):
+    return FacturaRepositoryImpl._analisis_de_fila(_fila(**kw))
+
+
+def test_estandar_pagado_el_dia_de_suspension_es_aceptable():
+    a = _analizar(fecha_primer_pago=datetime(2026, 12, 17, 10, 30))
+    assert a.periodo_pago is PeriodoPago.ACEPTABLE
+    assert a.fecha_corte_real == date(2026, 12, 17)
+    assert a.fecha_primer_pago == date(2026, 12, 17)
+    assert a.dias_hasta_pago == 16
+
+
+def test_estandar_pagado_tras_la_suspension_es_critico():
+    a = _analizar(fecha_primer_pago=datetime(2026, 12, 18, 9, 0))
+    assert a.periodo_pago is PeriodoPago.CRITICO
+
+
+def test_vence_dia_3_corte_23_suspende_el_26():
+    ok = _analizar(
+        vencimiento=date(2026, 12, 3), corteautomatico=23,
+        fecha_primer_pago=datetime(2026, 12, 26, 23, 59),
+    )
+    assert ok.periodo_pago is PeriodoPago.ACEPTABLE
+    tarde = _analizar(
+        vencimiento=date(2026, 12, 3), corteautomatico=23,
+        fecha_primer_pago=datetime(2026, 12, 27, 0, 1),
+    )
+    assert tarde.periodo_pago is PeriodoPago.CRITICO
+    assert tarde.fecha_corte_real == date(2026, 12, 26)
+
+
+def test_sin_vencimiento_usa_respaldo_por_diapago():
+    a = _analizar(
+        vencimiento=None, diapago=3, corteautomatico=15,
+        fecha_primer_pago=date(2026, 12, 18),
+    )
+    # desfase = 3 - 1 = 2; suspensión = 2 + 15 = 17 días → 2026-12-18
+    assert a.fecha_corte_real == date(2026, 12, 18)
+    assert a.periodo_pago is PeriodoPago.ACEPTABLE
+
+
+def test_pago_en_los_primeros_diez_dias_es_optimo():
+    a = _analizar(fecha_primer_pago=datetime(2026, 12, 10, 8, 0))
+    assert a.periodo_pago is PeriodoPago.OPTIMO

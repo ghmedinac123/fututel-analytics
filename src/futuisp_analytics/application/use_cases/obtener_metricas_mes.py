@@ -2,6 +2,7 @@
 from datetime import date
 
 from futuisp_analytics.application.ports.factura_repository import FacturaRepository
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 
 class ObtenerMetricasMes:
@@ -15,7 +16,7 @@ class ObtenerMetricasMes:
         fecha_inicio: date,
         fecha_fin: date,
         zona_id: int | None = None,
-        solo_estandar: bool = True,
+        poblacion: Poblacion = Poblacion.CON_GRACIA,
     ) -> dict:
         """Ejecuta el caso de uso."""
         
@@ -23,7 +24,7 @@ class ObtenerMetricasMes:
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin,
             zona_id=zona_id,
-            solo_estandar=solo_estandar,
+            poblacion=poblacion,
         )
         
         return metricas

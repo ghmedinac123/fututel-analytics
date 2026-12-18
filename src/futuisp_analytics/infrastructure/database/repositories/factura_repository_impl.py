@@ -12,8 +12,13 @@ from futuisp_analytics.infrastructure.database.models import (
     TblAvisoUser,
     Operacion,
 )
+from futuisp_analytics.domain.services.reglas_pago import (
+    corte_efectivo,
+    dias_suspension_de_fechas,
+)
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import (
-    condicion_estandar_orm,
+    condicion_poblacion_orm,
 )
 from futuisp_analytics.domain.services.periodo_clasificador import PeriodoClasificador
 from futuisp_analytics.infrastructure.config.settings import get_settings  # ✅ NUEVO IMPORT
@@ -24,12 +29,47 @@ class FacturaRepositoryImpl(FacturaRepository):
         self.session = session
         self.settings = get_settings()  # ✅ AGREGAR ESTA LÍNEA
     
+    @staticmethod
+    def _analisis_de_fila(row) -> AnalisisPago:
+        """Convierte una fila de factura en `AnalisisPago` con la suspensión real."""
+        dias_susp = dias_suspension_de_fechas(
+            row.emitido, row.vencimiento, row.diapago, row.corteautomatico
+        )
+        fecha_pago_date = None
+        dias_hasta_pago = None
+        if row.fecha_primer_pago:
+            fecha_pago_date = (
+                row.fecha_primer_pago.date()
+                if isinstance(row.fecha_primer_pago, datetime)
+                else row.fecha_primer_pago
+            )
+            dias_hasta_pago = (fecha_pago_date - row.emitido).days
+
+        return AnalisisPago(
+            factura_id=row.id,
+            cliente_id=row.idcliente,
+            cliente_nombre=row.nombre,
+            fecha_emision=row.emitido,
+            dia_corte=corte_efectivo(row.corteautomatico),
+            fecha_corte_real=row.emitido + timedelta(days=dias_susp),
+            fecha_primer_pago=fecha_pago_date,
+            estado_factura=row.estado,
+            monto_total=row.total,
+            monto_pagado=row.total_pagado,
+            periodo_pago=PeriodoClasificador.clasificar(
+                row.estado, fecha_pago_date, row.emitido, dias_susp
+            ),
+            dias_hasta_pago=dias_hasta_pago,
+            zona=row.zona,
+            operador_id=row.operador_id,
+        )
+
     async def obtener_analisis_mes(
         self,
         fecha_inicio: date,
         fecha_fin: date,
         zona_id: int | None = None,
-        solo_estandar: bool = True,
+        poblacion: Poblacion = Poblacion.CON_GRACIA,
     ) -> list[AnalisisPago]:
         """Obtiene análisis detallado de pagos."""
         
@@ -51,6 +91,8 @@ class FacturaRepositoryImpl(FacturaRepository):
                 Factura.idcliente,
                 Usuario.nombre,
                 Factura.emitido,
+                Factura.vencimiento,
+                TblAvisoUser.diapago,
                 TblAvisoUser.corteautomatico,
                 subq_operaciones.c.fecha_primer_pago,
                 Factura.estado,
@@ -76,60 +118,26 @@ class FacturaRepositoryImpl(FacturaRepository):
         if zona_id is not None:
             query = query.where(TblAvisoUser.zona == zona_id)
         
-        if solo_estandar:
-            query = query.where(condicion_estandar_orm())
+        condicion = condicion_poblacion_orm(poblacion)
+        if condicion is not None:
+            query = query.where(condicion)
         
         result = await self.session.execute(query)
         rows = result.all()
         
-        analisis_list = []
-        for row in rows:
-            fecha_corte_real = row.emitido + timedelta(days=row.corteautomatico)
-            
-            periodo = PeriodoClasificador.clasificar(
-                row.estado,
-                row.fecha_primer_pago,
-                row.emitido,
-                row.corteautomatico,
-            )
-            
-            dias_hasta_pago = None
-            fecha_pago_date = None
-            if row.fecha_primer_pago:
-                fecha_pago_date = row.fecha_primer_pago.date() if isinstance(row.fecha_primer_pago, datetime) else row.fecha_primer_pago
-                dias_hasta_pago = (fecha_pago_date - row.emitido).days
-            
-            analisis = AnalisisPago(
-                factura_id=row.id,
-                cliente_id=row.idcliente,
-                cliente_nombre=row.nombre,
-                fecha_emision=row.emitido,
-                dia_corte=row.corteautomatico,
-                fecha_corte_real=fecha_corte_real,
-                fecha_primer_pago=fecha_pago_date,
-                estado_factura=row.estado,
-                monto_total=row.total,
-                monto_pagado=row.total_pagado,
-                periodo_pago=periodo,
-                dias_hasta_pago=dias_hasta_pago,
-                zona=row.zona,
-                operador_id=row.operador_id,
-            )
-            analisis_list.append(analisis)
-        
-        return analisis_list
+        return [self._analisis_de_fila(row) for row in rows]
     
     async def obtener_metricas_agregadas(
         self,
         fecha_inicio: date,
         fecha_fin: date,
         zona_id: int | None = None,
-        solo_estandar: bool = True,
+        poblacion: Poblacion = Poblacion.CON_GRACIA,
     ) -> dict:
         """Obtiene métricas agregadas por período de pago."""
         
         analisis_list = await self.obtener_analisis_mes(
-            fecha_inicio, fecha_fin, zona_id, solo_estandar=solo_estandar
+            fecha_inicio, fecha_fin, zona_id, poblacion=poblacion
         )
         
         metricas_por_periodo = {}
@@ -162,7 +170,7 @@ class FacturaRepositoryImpl(FacturaRepository):
         usuario_id: int,
         fecha_inicio: date | None = None,  # Mantener firma pero no usar
         fecha_fin: date | None = None,      # Mantener firma pero no usar
-        solo_estandar: bool = True,
+        poblacion: Poblacion = Poblacion.CON_GRACIA,
     ) -> list[AnalisisPago]:
         """Obtiene historial completo de un usuario."""
         
@@ -184,6 +192,8 @@ class FacturaRepositoryImpl(FacturaRepository):
                 Factura.idcliente,
                 Usuario.nombre,
                 Factura.emitido,
+                Factura.vencimiento,
+                TblAvisoUser.diapago,
                 TblAvisoUser.corteautomatico,
                 subq_operaciones.c.fecha_primer_pago,
                 Factura.estado,
@@ -200,50 +210,16 @@ class FacturaRepositoryImpl(FacturaRepository):
             .where(Factura.total > 0)
         )
         
-        if solo_estandar:
-            query = query.where(condicion_estandar_orm())
+        condicion = condicion_poblacion_orm(poblacion)
+        if condicion is not None:
+            query = query.where(condicion)
         
         query = query.order_by(Factura.emitido.desc())
         
         result = await self.session.execute(query)
         rows = result.all()
         
-        analisis_list = []
-        for row in rows:
-            fecha_corte_real = row.emitido + timedelta(days=row.corteautomatico)
-            periodo = PeriodoClasificador.clasificar(
-                row.estado, row.fecha_primer_pago, row.emitido, row.corteautomatico
-            )
-            
-            dias_hasta_pago = None
-            fecha_pago_date = None
-            if row.fecha_primer_pago:
-                fecha_pago_date = (
-                    row.fecha_primer_pago.date()
-                    if isinstance(row.fecha_primer_pago, datetime)
-                    else row.fecha_primer_pago
-                )
-                dias_hasta_pago = (fecha_pago_date - row.emitido).days
-            
-            analisis = AnalisisPago(
-                factura_id=row.id,
-                cliente_id=row.idcliente,
-                cliente_nombre=row.nombre,
-                fecha_emision=row.emitido,
-                dia_corte=row.corteautomatico,
-                fecha_corte_real=fecha_corte_real,
-                fecha_primer_pago=fecha_pago_date,
-                estado_factura=row.estado,
-                monto_total=row.total,
-                monto_pagado=row.total_pagado,
-                periodo_pago=periodo,
-                dias_hasta_pago=dias_hasta_pago,
-                zona=row.zona,
-                operador_id=row.operador_id,
-            )
-            analisis_list.append(analisis)
-        
-        return analisis_list
+        return [self._analisis_de_fila(row) for row in rows]
 
     async def obtener_top_usuarios(
         self,
@@ -251,12 +227,12 @@ class FacturaRepositoryImpl(FacturaRepository):
         fecha_fin: date,
         limite: int = 100,
         orden: str = "mejor",
-        solo_estandar: bool = True,
+        poblacion: Poblacion = Poblacion.CON_GRACIA,
     ) -> list[dict]:
         """Obtiene ranking de usuarios por score."""
         
         analisis_list = await self.obtener_analisis_mes(
-            fecha_inicio, fecha_fin, solo_estandar=solo_estandar
+            fecha_inicio, fecha_fin, poblacion=poblacion
         )
         
         usuarios_scores = {}

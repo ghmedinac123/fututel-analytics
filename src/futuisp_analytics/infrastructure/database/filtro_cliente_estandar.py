@@ -43,14 +43,3 @@ def condicion_poblacion_orm(poblacion: Poblacion) -> ColumnElement[bool] | None:
         )
     return sin_credito
 
-
-def filtro_estandar_sql(alias_usuario: str = "u", alias_aviso: str = "a") -> str:
-    """Envoltorio temporal de ESTANDAR; la Task 4 lo elimina."""
-    return filtro_poblacion_sql(Poblacion.ESTANDAR, alias_usuario, alias_aviso) or ""
-
-
-def condicion_estandar_orm() -> ColumnElement[bool]:
-    """Envoltorio temporal de ESTANDAR; la Task 4 lo elimina."""
-    condicion = condicion_poblacion_orm(Poblacion.ESTANDAR)
-    assert condicion is not None
-    return condicion

@@ -30,6 +30,11 @@ SOLO_ESTANDAR_DESC = (
 )
 
 
+def _poblacion_de(solo_estandar: bool) -> Poblacion:
+    """Puente temporal hasta que la Task 5 añada el parámetro `poblacion`."""
+    return Poblacion.ESTANDAR if solo_estandar else Poblacion.TODOS
+
+
 def cache_key(prefijo: str, *partes, solo_estandar: bool) -> str:
     """Construye la clave de caché incluyendo el flag solo_estandar."""
     base = ":".join([prefijo, *(str(p) for p in partes)])
@@ -75,7 +80,7 @@ async def obtener_comportamiento_pagos(
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin,
             zona_id=zona_id,
-            solo_estandar=solo_estandar,
+            poblacion=_poblacion_de(solo_estandar),
         )
 
     resultado = await cacheado(redis_cache, key, 300, calcular)
@@ -127,7 +132,7 @@ async def obtener_historial_usuario_endpoint(
 
     async def calcular():
         return await ObtenerHistorialUsuario(FacturaRepositoryImpl(session)).execute(
-            usuario_id=usuario_id, solo_estandar=solo_estandar
+            usuario_id=usuario_id, poblacion=_poblacion_de(solo_estandar)
         )
 
     return await cacheado(redis_cache, key, 600, calcular)
@@ -153,7 +158,7 @@ async def obtener_analisis_anual_endpoint(
 
     async def calcular():
         return await ObtenerAnalisisAnual(FacturaRepositoryImpl(session)).execute(
-            año=año, zona_id=zona_id, solo_estandar=solo_estandar
+            año=año, zona_id=zona_id, poblacion=_poblacion_de(solo_estandar)
         )
 
     return await cacheado(redis_cache, key, 1800, calcular)
@@ -186,7 +191,7 @@ async def obtener_top_usuarios_endpoint(
             fecha_fin=fecha_fin,
             limite=limite,
             orden=orden,
-            solo_estandar=solo_estandar,
+            poblacion=_poblacion_de(solo_estandar),
         )
 
     resultado = await cacheado(redis_cache, key, 300, calcular)

@@ -10,6 +10,7 @@ from futuisp_analytics.application.use_cases.obtener_historial_usuario import (
 )
 from futuisp_analytics.domain.entities.analisis_pago import AnalisisPago
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 
 def _analisis(factura_id: int, periodo: PeriodoPago) -> AnalisisPago:
@@ -34,24 +35,24 @@ def _analisis(factura_id: int, periodo: PeriodoPago) -> AnalisisPago:
 class RepoFalso(FacturaRepository):
     def __init__(self, facturas: list[AnalisisPago]):
         self.facturas = facturas
-        self.solo_estandar_recibido = None
+        self.poblacion_recibida = None
 
-    async def obtener_analisis_mes(self, fecha_inicio, fecha_fin, zona_id=None, solo_estandar=True):
+    async def obtener_analisis_mes(self, fecha_inicio, fecha_fin, zona_id=None, poblacion=Poblacion.CON_GRACIA):
         return self.facturas
 
     async def obtener_metricas_agregadas(
-        self, fecha_inicio, fecha_fin, zona_id=None, solo_estandar=True
+        self, fecha_inicio, fecha_fin, zona_id=None, poblacion=Poblacion.CON_GRACIA
     ):
         return {}
 
     async def obtener_analisis_usuario(
-        self, usuario_id, fecha_inicio=None, fecha_fin=None, solo_estandar=True
+        self, usuario_id, fecha_inicio=None, fecha_fin=None, poblacion=Poblacion.CON_GRACIA
     ):
-        self.solo_estandar_recibido = solo_estandar
+        self.poblacion_recibida = poblacion
         return self.facturas
 
     async def obtener_top_usuarios(
-        self, fecha_inicio, fecha_fin, limite=100, orden="mejor", solo_estandar=True
+        self, fecha_inicio, fecha_fin, limite=100, orden="mejor", poblacion=Poblacion.CON_GRACIA
     ):
         return []
 
@@ -68,12 +69,12 @@ async def test_en_plazo_no_cuenta_en_score():
 
 
 @pytest.mark.asyncio
-async def test_pasa_solo_estandar_al_repo():
+async def test_pasa_poblacion_al_repo():
     repo = RepoFalso([_analisis(1, PeriodoPago.OPTIMO)])
-    await ObtenerHistorialUsuario(repo).execute(1, solo_estandar=False)
-    assert repo.solo_estandar_recibido is False
+    await ObtenerHistorialUsuario(repo).execute(1, poblacion=Poblacion.TODOS)
+    assert repo.poblacion_recibida is Poblacion.TODOS
     await ObtenerHistorialUsuario(repo).execute(1)
-    assert repo.solo_estandar_recibido is True
+    assert repo.poblacion_recibida is Poblacion.CON_GRACIA
 
 
 @pytest.mark.asyncio
@@ -81,14 +82,14 @@ async def test_sin_facturas_mensaje():
     res = await ObtenerHistorialUsuario(RepoFalso([])).execute(7)
     assert res == {
         "usuario_id": 7,
-        "mensaje": "Cliente no estándar (fecha de pago especial o promesa de pago) o sin facturas. Use solo_estandar=false para verlo.",
+        "mensaje": "Cliente no estándar (fecha de pago especial o promesa de pago) o sin facturas. Use poblacion=todos para verlo.",
         "score": None,
     }
 
 
 @pytest.mark.asyncio
 async def test_sin_facturas_no_estandar_mensaje_original():
-    res = await ObtenerHistorialUsuario(RepoFalso([])).execute(7, solo_estandar=False)
+    res = await ObtenerHistorialUsuario(RepoFalso([])).execute(7, poblacion=Poblacion.TODOS)
     assert res["mensaje"] == "No se encontraron facturas para este usuario"
 
 

@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from futuisp_analytics.application.ports.factura_repository import FacturaRepository
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 
 class ObtenerAnalisisAnual:
@@ -12,7 +13,7 @@ class ObtenerAnalisisAnual:
     def __init__(self, factura_repo: FacturaRepository):
         self.factura_repo = factura_repo
     
-    async def execute(self, año: int, zona_id: int | None = None, solo_estandar: bool = True) -> dict:
+    async def execute(self, año: int, zona_id: int | None = None, poblacion: Poblacion = Poblacion.CON_GRACIA) -> dict:
         """
         Ejecuta análisis mensual de todo el año.
         
@@ -29,7 +30,7 @@ class ObtenerAnalisisAnual:
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin,
             zona_id=zona_id,
-            solo_estandar=solo_estandar,
+            poblacion=poblacion,
         )
         
         # Agrupar por mes

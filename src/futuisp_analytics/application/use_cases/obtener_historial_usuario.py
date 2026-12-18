@@ -2,6 +2,7 @@
 from futuisp_analytics.application.ports.factura_repository import FacturaRepository
 from futuisp_analytics.domain.value_objects.score_cliente import ScoreCliente
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.config.settings import get_settings  # ✅ NUEVO IMPORT
 
 class ObtenerHistorialUsuario:
@@ -11,7 +12,7 @@ class ObtenerHistorialUsuario:
         self.factura_repo = factura_repo
         self.settings = get_settings()  # ✅ NUEVO
     
-    async def execute(self, usuario_id: int, solo_estandar: bool = True) -> dict:
+    async def execute(self, usuario_id: int, poblacion: Poblacion = Poblacion.CON_GRACIA) -> dict:
         """
         ✅ CORREGIDO: Analiza TODAS las facturas históricas del usuario.
         El score refleja el comportamiento histórico completo.
@@ -22,14 +23,14 @@ class ObtenerHistorialUsuario:
             usuario_id=usuario_id,
             fecha_inicio=None,  # ✅ Siempre None
             fecha_fin=None,     # ✅ Siempre None
-            solo_estandar=solo_estandar,
+            poblacion=poblacion,
         )
         
         if not analisis_list:
             mensaje = (
                 "Cliente no estándar (fecha de pago especial o promesa de pago) o sin facturas. "
-                "Use solo_estandar=false para verlo."
-                if solo_estandar
+                "Use poblacion=todos para verlo."
+                if poblacion is not Poblacion.TODOS
                 else "No se encontraron facturas para este usuario"
             )
             return {
