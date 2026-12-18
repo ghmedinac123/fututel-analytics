@@ -34,8 +34,8 @@ class ScoreCalculator:
             total_facturas: Total de facturas del cliente
             facturas_optimas: Pagadas en día 1-10
             facturas_aceptables: Pagadas día 11 hasta corte
-            facturas_criticas: Pagadas después de corte hasta día 30
-            facturas_pendientes: Sin pagar o después del día 31
+            facturas_criticas: Pagadas tras la suspensión, hasta 14 días después
+            facturas_pendientes: Sin pagar o pagadas más tarde
             
         Returns:
             Score entre 0.0 y 100.0
