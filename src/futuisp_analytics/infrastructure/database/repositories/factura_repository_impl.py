@@ -1,27 +1,31 @@
 """Implementación del repositorio de facturas."""
 from datetime import date, datetime, timedelta
-from sqlalchemy import select, func, and_
+
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from futuisp_analytics.application.ports.factura_repository import FacturaRepository
 from futuisp_analytics.domain.entities.analisis_pago import AnalisisPago
-from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
-from futuisp_analytics.domain.value_objects.score_cliente import ScoreCliente
-from futuisp_analytics.infrastructure.database.models import (
-    Factura,
-    Usuario,
-    TblAvisoUser,
-    Operacion,
-)
+from futuisp_analytics.domain.services.periodo_clasificador import PeriodoClasificador
 from futuisp_analytics.domain.services.reglas_pago import (
     corte_efectivo,
     dias_suspension_de_fechas,
 )
+from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
 from futuisp_analytics.domain.value_objects.poblacion import Poblacion
+from futuisp_analytics.domain.value_objects.score_cliente import ScoreCliente
+from futuisp_analytics.infrastructure.config.settings import get_settings
 from futuisp_analytics.infrastructure.database.filtro_cliente_estandar import (
     condicion_poblacion_orm,
 )
-from futuisp_analytics.domain.services.periodo_clasificador import PeriodoClasificador
-from futuisp_analytics.infrastructure.config.settings import get_settings  # ✅ NUEVO IMPORT
+from futuisp_analytics.infrastructure.database.models import (
+    Factura,
+    Operacion,
+    TblAvisoUser,
+    Usuario,
+)
+
+
 class FacturaRepositoryImpl(FacturaRepository):
     """Implementación de repositorio de facturas."""
     
@@ -29,6 +33,41 @@ class FacturaRepositoryImpl(FacturaRepository):
         self.session = session
         self.settings = get_settings()  # ✅ AGREGAR ESTA LÍNEA
     
+    @staticmethod
+    def _consulta_base() -> Select:
+        """`select` base de facturas con su primer pago; cada método añade sus filtros."""
+        subq_operaciones = (
+            select(
+                Operacion.nfactura,
+                func.min(Operacion.fecha_pago).label("fecha_primer_pago"),
+                func.sum(Operacion.cobrado).label("total_cobrado"),
+                func.min(Operacion.operador).label("operador_id"),
+            )
+            .where(Operacion.cobrado > 0)
+            .group_by(Operacion.nfactura)
+            .subquery()
+        )
+        return (
+            select(
+                Factura.id,
+                Factura.idcliente,
+                Usuario.nombre,
+                Factura.emitido,
+                Factura.vencimiento,
+                TblAvisoUser.diapago,
+                TblAvisoUser.corteautomatico,
+                subq_operaciones.c.fecha_primer_pago,
+                Factura.estado,
+                Factura.total,
+                func.coalesce(subq_operaciones.c.total_cobrado, 0).label("total_pagado"),
+                TblAvisoUser.zona,
+                subq_operaciones.c.operador_id,
+            )
+            .join(Usuario, Factura.idcliente == Usuario.id)
+            .join(TblAvisoUser, TblAvisoUser.cliente == Usuario.id)
+            .outerjoin(subq_operaciones, subq_operaciones.c.nfactura == Factura.id)
+        )
+
     @staticmethod
     def _analisis_de_fila(row) -> AnalisisPago:
         """Convierte una fila de factura en `AnalisisPago` con la suspensión real."""
@@ -73,37 +112,8 @@ class FacturaRepositoryImpl(FacturaRepository):
     ) -> list[AnalisisPago]:
         """Obtiene análisis detallado de pagos."""
         
-        subq_operaciones = (
-            select(
-                Operacion.nfactura,
-                func.min(Operacion.fecha_pago).label("fecha_primer_pago"),
-                func.sum(Operacion.cobrado).label("total_cobrado"),
-                func.min(Operacion.operador).label("operador_id"),
-            )
-            .where(Operacion.cobrado > 0)
-            .group_by(Operacion.nfactura)
-            .subquery()
-        )
-        
         query = (
-            select(
-                Factura.id,
-                Factura.idcliente,
-                Usuario.nombre,
-                Factura.emitido,
-                Factura.vencimiento,
-                TblAvisoUser.diapago,
-                TblAvisoUser.corteautomatico,
-                subq_operaciones.c.fecha_primer_pago,
-                Factura.estado,
-                Factura.total,
-                func.coalesce(subq_operaciones.c.total_cobrado, 0).label("total_pagado"),
-                TblAvisoUser.zona,
-                subq_operaciones.c.operador_id,
-            )
-            .join(Usuario, Factura.idcliente == Usuario.id)
-            .join(TblAvisoUser, TblAvisoUser.cliente == Usuario.id)
-            .outerjoin(subq_operaciones, subq_operaciones.c.nfactura == Factura.id)
+            self._consulta_base()
             .where(
                 and_(
                     Factura.emitido >= fecha_inicio,
@@ -174,37 +184,8 @@ class FacturaRepositoryImpl(FacturaRepository):
     ) -> list[AnalisisPago]:
         """Obtiene historial completo de un usuario."""
         
-        subq_operaciones = (
-            select(
-                Operacion.nfactura,
-                func.min(Operacion.fecha_pago).label("fecha_primer_pago"),
-                func.sum(Operacion.cobrado).label("total_cobrado"),
-                func.min(Operacion.operador).label("operador_id"),
-            )
-            .where(Operacion.cobrado > 0)
-            .group_by(Operacion.nfactura)
-            .subquery()
-        )
-        
         query = (
-            select(
-                Factura.id,
-                Factura.idcliente,
-                Usuario.nombre,
-                Factura.emitido,
-                Factura.vencimiento,
-                TblAvisoUser.diapago,
-                TblAvisoUser.corteautomatico,
-                subq_operaciones.c.fecha_primer_pago,
-                Factura.estado,
-                Factura.total,
-                func.coalesce(subq_operaciones.c.total_cobrado, 0).label("total_pagado"),
-                TblAvisoUser.zona,
-                subq_operaciones.c.operador_id,
-            )
-            .join(Usuario, Factura.idcliente == Usuario.id)
-            .join(TblAvisoUser, TblAvisoUser.cliente == Usuario.id)
-            .outerjoin(subq_operaciones, subq_operaciones.c.nfactura == Factura.id)
+            self._consulta_base()
             .where(Factura.idcliente == usuario_id)
             .where(Factura.estado != "Anulado")
             .where(Factura.total > 0)

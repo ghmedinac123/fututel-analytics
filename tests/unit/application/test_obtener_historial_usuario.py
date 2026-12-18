@@ -78,13 +78,22 @@ async def test_pasa_poblacion_al_repo():
 
 
 @pytest.mark.asyncio
-async def test_sin_facturas_mensaje():
+async def test_sin_facturas_mensaje_con_gracia():
     res = await ObtenerHistorialUsuario(RepoFalso([])).execute(7)
     assert res == {
         "usuario_id": 7,
-        "mensaje": "Cliente no estándar (fecha de pago especial o promesa de pago) o sin facturas. Use poblacion=todos para verlo.",
+        "mensaje": "Cliente con promesa de pago activa o sin facturas. Use poblacion=todos para verlo.",
         "score": None,
     }
+
+
+@pytest.mark.asyncio
+async def test_sin_facturas_mensaje_estandar():
+    res = await ObtenerHistorialUsuario(RepoFalso([])).execute(7, poblacion=Poblacion.ESTANDAR)
+    assert res["mensaje"] == (
+        "Cliente no estándar (fecha de pago especial o promesa de pago) o sin facturas. "
+        "Use poblacion=todos para verlo."
+    )
 
 
 @pytest.mark.asyncio

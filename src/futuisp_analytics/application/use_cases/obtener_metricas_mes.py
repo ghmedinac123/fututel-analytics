@@ -18,7 +18,10 @@ class ObtenerMetricasMes:
         zona_id: int | None = None,
         poblacion: Poblacion = Poblacion.CON_GRACIA,
     ) -> dict:
-        """Ejecuta el caso de uso."""
+        """Ejecuta el caso de uso.
+
+        `poblacion` define qué clientes entran (defecto CON_GRACIA).
+        """
         
         metricas = await self.factura_repo.obtener_metricas_agregadas(
             fecha_inicio=fecha_inicio,

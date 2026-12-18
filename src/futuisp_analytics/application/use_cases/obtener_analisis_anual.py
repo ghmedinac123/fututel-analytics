@@ -1,6 +1,6 @@
 """Caso de uso: Análisis histórico por año."""
-from datetime import date
 from collections import defaultdict
+from datetime import date
 
 from futuisp_analytics.application.ports.factura_repository import FacturaRepository
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
@@ -20,6 +20,7 @@ class ObtenerAnalisisAnual:
         Args:
             año: Año a analizar (ej: 2024)
             zona_id: Filtrar por zona (opcional)
+            poblacion: Población de clientes a incluir (defecto CON_GRACIA)
         """
         
         fecha_inicio = date(año, 1, 1)

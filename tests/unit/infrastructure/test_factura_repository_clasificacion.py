@@ -64,3 +64,22 @@ def test_sin_vencimiento_usa_respaldo_por_diapago():
 def test_pago_en_los_primeros_diez_dias_es_optimo():
     a = _analizar(fecha_primer_pago=datetime(2026, 12, 10, 8, 0))
     assert a.periodo_pago is PeriodoPago.OPTIMO
+
+
+def test_corteautomatico_nulo_usa_respaldo_15():
+    a = _analizar(corteautomatico=None, fecha_primer_pago=datetime(2026, 12, 17, 1, 0))
+    assert a.dia_corte == 15
+    assert a.fecha_corte_real == date(2026, 12, 17)
+    assert a.periodo_pago is PeriodoPago.ACEPTABLE
+
+
+def test_sin_pago_dentro_de_plazo_es_en_plazo():
+    hoy = date.today()
+    a = _analizar(emitido=hoy, vencimiento=hoy, estado="No pagado", fecha_primer_pago=None)
+    assert a.periodo_pago is PeriodoPago.EN_PLAZO
+
+
+def test_consulta_base_incluye_vencimiento_y_diapago():
+    consulta = FacturaRepositoryImpl._consulta_base()
+    columnas = {c.name for c in consulta.selected_columns}
+    assert {"vencimiento", "diapago", "corteautomatico", "fecha_primer_pago"} <= columnas

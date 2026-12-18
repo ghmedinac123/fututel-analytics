@@ -1,9 +1,10 @@
 """Caso de uso: Obtener historial completo de usuario."""
 from futuisp_analytics.application.ports.factura_repository import FacturaRepository
-from futuisp_analytics.domain.value_objects.score_cliente import ScoreCliente
 from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago
 from futuisp_analytics.domain.value_objects.poblacion import Poblacion
-from futuisp_analytics.infrastructure.config.settings import get_settings  # ✅ NUEVO IMPORT
+from futuisp_analytics.domain.value_objects.score_cliente import ScoreCliente
+from futuisp_analytics.infrastructure.config.settings import get_settings
+
 
 class ObtenerHistorialUsuario:
     """Caso de uso para análisis individual de usuario."""
@@ -27,12 +28,18 @@ class ObtenerHistorialUsuario:
         )
         
         if not analisis_list:
-            mensaje = (
-                "Cliente no estándar (fecha de pago especial o promesa de pago) o sin facturas. "
-                "Use poblacion=todos para verlo."
-                if poblacion is not Poblacion.TODOS
-                else "No se encontraron facturas para este usuario"
-            )
+            if poblacion is Poblacion.TODOS:
+                mensaje = "No se encontraron facturas para este usuario"
+            elif poblacion is Poblacion.ESTANDAR:
+                mensaje = (
+                    "Cliente no estándar (fecha de pago especial o promesa de pago) "
+                    "o sin facturas. Use poblacion=todos para verlo."
+                )
+            else:
+                mensaje = (
+                    "Cliente con promesa de pago activa o sin facturas. "
+                    "Use poblacion=todos para verlo."
+                )
             return {
                 "usuario_id": usuario_id,
                 "mensaje": mensaje,
