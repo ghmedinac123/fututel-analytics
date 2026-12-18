@@ -7,6 +7,7 @@ import polars as pl
 import pytest
 
 from futuisp_analytics.application.churn.entrenamiento import ResultadoEntrenamientoChurn
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.ml.almacen_churn import AlmacenChurn
 
 
@@ -25,8 +26,8 @@ def _resultado(modelo, promovido: bool) -> ResultadoEntrenamientoChurn:
     )
 
 
-def _guardar(almacen, resultado, dataset, version):
-    almacen.guardar_modelo(version, resultado, dataset, {"filas": 1}, {"reactivados": 0}, True)
+def _guardar(almacen, resultado, dataset, version, poblacion=Poblacion.ESTANDAR):
+    almacen.guardar_modelo(version, resultado, dataset, {"filas": 1}, {"reactivados": 0}, poblacion)
 
 
 def test_ida_y_vuelta_modelo_y_metadata(tmp_path, modelo_entrenado, dataset_sintetico):
@@ -36,6 +37,7 @@ def test_ida_y_vuelta_modelo_y_metadata(tmp_path, modelo_entrenado, dataset_sint
     assert meta["version"] == "churn_a" and meta["promovido"] is True
     assert meta["particion"] == {"prueba": ["2026-01-01"]}
     assert meta["regla_vieja"] == {"pr_auc": 0.2} and meta["solo_estandar"] is True
+    assert meta["poblacion"] == "estandar"
     assert meta["filas_por_tramo"]["prueba"] == dataset_sintetico.filter(
         pl.col("T") == date(2026, 1, 1)
     ).height
@@ -143,3 +145,13 @@ def test_retencion_no_borra_la_recien_escrita_aunque_sea_antigua(tmp_path):
         almacen.guardar_predicciones(pl.DataFrame({"a": [i]}), date(2026, 1, 1 + i), "v1")
     almacen.guardar_predicciones(pl.DataFrame({"a": [0]}), date(2020, 1, 1), "v1")
     assert (tmp_path / "churn" / "predicciones" / "2020-01-01.parquet").exists()
+
+
+def test_metadata_poblacion_y_solo_estandar_coherentes(tmp_path, modelo_entrenado, dataset_sintetico):
+    almacen = AlmacenChurn(tmp_path)
+    _guardar(
+        almacen, _resultado(modelo_entrenado.modelo, True), dataset_sintetico, "churn_g",
+        Poblacion.CON_GRACIA,
+    )
+    meta = almacen.cargar_actual()[1]
+    assert meta["poblacion"] == "con_gracia" and meta["solo_estandar"] is False

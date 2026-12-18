@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from futuisp_analytics.application.churn.consultas import ConsultasChurn, SinPredicciones
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.database.connection import get_db_session
 from futuisp_analytics.infrastructure.ml.almacen_churn import AlmacenChurn
 from futuisp_analytics.infrastructure.ml.hechos_churn import ExtractorHechosChurn
@@ -32,7 +33,8 @@ DETALLE_SIN_MODELO = (
 )
 DETALLE_FUERA_DE_POBLACION = (
     "Cliente {id} fuera de la población evaluada "
-    "(no estándar, con crédito, <3 meses, sin facturación en 45 días o retirado)"
+    "(fuera de la población del modelo, con promesa de pago, <3 meses, "
+    "sin facturación en 45 días o retirado)"
 )
 DETALLE_ERROR = "Error interno al consultar las predicciones de churn"
 DESC_SOLO_ESTANDAR = (
@@ -115,6 +117,7 @@ async def predecir_churn_batch(
     ),
     limit: int | None = Query(None, ge=1, le=1000),
     solo_estandar: bool = Query(True, description=DESC_SOLO_ESTANDAR),
+    poblacion: Poblacion | None = Query(None, description=DESC_SOLO_ESTANDAR),
     consultas: ConsultasChurn = Depends(get_consultas),
 ):
     """Clientes en riesgo según las últimas predicciones, de mayor a menor probabilidad."""

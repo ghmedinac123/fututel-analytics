@@ -17,6 +17,7 @@ from futuisp_analytics.application.churn.entrenamiento import (
     ResultadoEntrenamientoChurn,
 )
 from futuisp_analytics.application.churn.variables import VARIABLES
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ class AlmacenChurn:
         dataset: pl.DataFrame,
         calidad: dict,
         depuracion: dict,
-        solo_estandar: bool,
+        poblacion: Poblacion,
     ) -> None:
         """Persiste modelo, dataset y metadata; si fue promovido, lo marca como ACTUAL."""
         carpeta = self._raiz / version
@@ -106,7 +107,8 @@ class AlmacenChurn:
             "importancias": resultado.importancias,
             "calidad": calidad,
             "depuracion": depuracion,
-            "solo_estandar": solo_estandar,
+            "poblacion": poblacion.value,
+            "solo_estandar": poblacion is Poblacion.ESTANDAR,
             "variables": list(VARIABLES),
             "dataset_sha256": _sha256(ruta_dataset),
         }

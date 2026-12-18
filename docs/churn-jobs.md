@@ -53,8 +53,26 @@ entrenamiento), así que basta con un ciclo mensual:
 - Día 1 a las 04:00, `entrenar`: si el modelo se promueve, puntúa automáticamente.
 - Día 1 a las 05:00, `puntuar`: por si el modelo no se promovió, puntúa con el modelo actual.
 
-`puntuar` usa el `solo_estandar` con el que se entrenó el modelo vigente
-(si `--todos` contradice al modelo, se avisa en el log y manda el modelo).
+`puntuar` usa la población con la que se entrenó el modelo vigente
+(si `--poblacion` o `--todos` contradicen al modelo, se avisa en el log y manda el modelo).
+
+### Población (`--poblacion`)
+
+| Valor | Quién entra |
+|---|---|
+| `estandar` | `diapago`=2 y `corteautomatico`=15, sin promesa de pago (`credito`) |
+| `con_gracia` (defecto) | Cualquier plantilla, sin promesa de pago |
+| `todos` | Sin filtro |
+
+`--todos` se mantiene como alias de `--poblacion todos`; si llegan ambos, gana `--poblacion`.
+El entrenamiento no filtra por `credito` (no hay historial); solo la foto de predicción
+excluye las promesas de pago (salvo en `todos`). La metadata del modelo guarda `poblacion`
+y `solo_estandar` (true solo si `estandar`); los modelos antiguos, sin `poblacion`, se leen
+según su `solo_estandar`.
+
+**Primer despliegue de esta regla:** el modelo en producción se entrenó con `estandar` y la
+suspensión por días fijos. El primer `entrenar` tras desplegar estrena `con_gracia` y la
+suspensión real; hasta entonces `puntuar` sigue con `estandar`.
 Solo se conservan las 24 predicciones mensuales más recientes.
 
 ## Primer despliegue

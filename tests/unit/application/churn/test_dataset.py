@@ -11,6 +11,7 @@ from futuisp_analytics.application.churn.dataset import (
     fotos_entrenables,
 )
 from futuisp_analytics.application.churn.hechos import HechosChurn
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 T = date(2026, 6, 1)
 
@@ -52,29 +53,29 @@ def ids(df):
 
 def test_poblacion_basica_dentro():
     h = hechos([(1, None, 2, 15, 0)], facturas_ok())
-    assert ids(foto(h, T, True)) == [1]
-    assert foto(h, T, True)["T"].to_list() == [T]
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == [1]
+    assert foto(h, T, Poblacion.ESTANDAR)["T"].to_list() == [T]
 
 
 def test_sin_factura_en_45_dias_fuera():
     h = hechos([(1, None, 2, 15, 0)], [(1, d(200)), (1, d(46))])
-    assert ids(foto(h, T, True)) == []
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == []
 
 
 def test_antiguedad_dos_meses_fuera():
     h = hechos([(1, None, 2, 15, 0)], [(1, d(60)), (1, d(10))])
-    assert ids(foto(h, T, True)) == []
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == []
 
 
 def test_no_estandar():
     h = hechos([(1, None, 5, 15, 0)], facturas_ok())
-    assert ids(foto(h, T, True)) == []
-    assert ids(foto(h, T, False)) == [1]
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == []
+    assert ids(foto(h, T, Poblacion.CON_GRACIA)) == [1]
 
 
 def test_retirado_antes_de_t_fuera():
     h = hechos([(1, d(1), 2, 15, 0)], facturas_ok())
-    assert ids(foto(h, T, True)) == []
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == []
 
 
 def test_etiqueta_limite():
@@ -91,8 +92,8 @@ def test_etiqueta_limite():
 
 def test_credito_fuera_de_foto_actual():
     h = hechos([(1, None, 2, 15, 1)], facturas_ok())
-    assert ids(foto(h, T, True, con_credito=False)) == [1]
-    assert ids(foto_actual(h, T)) == []
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == [1]
+    assert ids(foto_actual(h, T, Poblacion.ESTANDAR)) == []
     assert "y" not in foto_actual(hechos([(1, None, 2, 15, 0)], facturas_ok()), T).columns
 
 
@@ -125,21 +126,43 @@ def test_fecha_foto_prediccion_es_dia_1():
 
 def test_factura_exactamente_en_t_menos_45_dentro():
     h = hechos([(1, None, 2, 15, 0)], [(1, d(200)), (1, d(45))])
-    assert ids(foto(h, T, True)) == [1]
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == [1]
 
 
 def test_antiguedad_exacta_tres_meses_dentro():
     h = hechos([(1, None, 2, 15, 0)], [(1, d(90)), (1, d(10))])
-    assert ids(foto(h, T, True)) == [1]
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == [1]
 
 
 def test_fr_igual_a_t_dentro_y_positivo():
     h = hechos([(1, T, 2, 15, 0)], facturas_ok())
-    assert ids(foto(h, T, True)) == [1]
+    assert ids(foto(h, T, Poblacion.ESTANDAR)) == [1]
     assert construir_dataset(h, [T])["y"].to_list() == [1]
 
 
 def test_fr_no_se_expone():
     h = hechos([(1, None, 2, 15, 0)], facturas_ok())
-    assert "fr" not in foto(h, T, True).columns
+    assert "fr" not in foto(h, T, Poblacion.ESTANDAR).columns
     assert "fr" not in foto_actual(h, T).columns
+
+
+def _tres_clientes():
+    return hechos(
+        [(1, None, 2, 15, 0), (2, None, 3, 23, 0), (3, None, 2, 15, 1)],
+        facturas_ok(1) + facturas_ok(2) + facturas_ok(3),
+    )
+
+
+def test_foto_actual_por_poblacion():
+    h = _tres_clientes()
+    assert sorted(ids(foto_actual(h, T, Poblacion.CON_GRACIA))) == [1, 2]
+    assert ids(foto_actual(h, T, Poblacion.ESTANDAR)) == [1]
+    assert sorted(ids(foto_actual(h, T, Poblacion.TODOS))) == [1, 2, 3]
+    assert sorted(ids(foto_actual(h, T))) == [1, 2]  # defecto CON_GRACIA
+
+
+def test_construir_dataset_no_filtra_credito():
+    h = _tres_clientes()
+    assert sorted(ids(construir_dataset(h, [T], Poblacion.CON_GRACIA))) == [1, 2, 3]
+    assert ids(construir_dataset(h, [T], Poblacion.ESTANDAR)) == [1, 3]
+    assert sorted(ids(construir_dataset(h, [T]))) == [1, 2, 3]

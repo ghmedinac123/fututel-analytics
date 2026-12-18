@@ -8,6 +8,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
+
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_DATASET_INVALIDO = 2
@@ -23,11 +25,24 @@ _VARIABLES_HILOS = (
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="futuisp_analytics.cli.churn")
     p.add_argument("accion", choices=("entrenar", "puntuar"))
-    p.add_argument("--todos", action="store_true", help="incluye clientes no estándar")
+    p.add_argument(
+        "--poblacion",
+        choices=[v.value for v in Poblacion],
+        default=None,
+        help="población: estandar, con_gracia (defecto) o todos",
+    )
+    p.add_argument("--todos", action="store_true", help="alias de --poblacion todos")
     p.add_argument("--optuna", type=int, default=0, metavar="N", help="intentos de Optuna")
     p.add_argument("--archivar-legado", action="store_true", help="archiva modelos viejos")
     p.add_argument("--models-dir", type=Path, default=Path("models"))
     return p
+
+
+def _poblacion(args: argparse.Namespace) -> Poblacion:
+    """`--poblacion` gana sobre `--todos`; sin flags, CON_GRACIA."""
+    if args.poblacion is not None:
+        return Poblacion(args.poblacion)
+    return Poblacion.TODOS if args.todos else Poblacion.CON_GRACIA
 
 
 def _limitar_hilos() -> None:
@@ -45,16 +60,16 @@ async def _ejecutar(args: argparse.Namespace) -> dict:
     almacen = AlmacenChurn(args.models_dir)
     if args.archivar_legado:
         almacen.archivar_legado()
-    solo_estandar = not args.todos
+    poblacion = _poblacion(args)
     db_manager.initialize()
     try:
         async with db_manager.get_session() as session:
             fuente = ExtractorHechosChurn(session)
             if args.accion == "entrenar":
                 return await jobs.entrenar(
-                    fuente, almacen, date.today(), solo_estandar, optuna_trials=args.optuna
+                    fuente, almacen, date.today(), poblacion, optuna_trials=args.optuna
                 )
-            return await jobs.puntuar(fuente, almacen, date.today(), solo_estandar)
+            return await jobs.puntuar(fuente, almacen, date.today(), poblacion)
     finally:
         await db_manager.close()
 

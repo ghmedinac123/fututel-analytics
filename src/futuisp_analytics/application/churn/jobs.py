@@ -19,6 +19,7 @@ from futuisp_analytics.application.churn.entrenamiento import (
 )
 from futuisp_analytics.application.churn.hechos import FuenteHechosChurn, HechosChurn
 from futuisp_analytics.application.churn.puntuacion import puntuar as puntuar_foto
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ class AlmacenModelos(Protocol):
         dataset: pl.DataFrame,
         calidad: dict,
         depuracion: dict,
-        solo_estandar: bool,
+        poblacion: Poblacion,
     ) -> None: ...
 
     def cargar_actual(self) -> tuple[ModeloChurn, dict] | None: ...
@@ -56,11 +57,11 @@ def _puntuar_hechos(
     version: str,
     almacen: AlmacenModelos,
     hoy: date,
-    solo_estandar: bool,
+    poblacion: Poblacion,
 ) -> dict:
     """Puntúa la foto del día 1 del mes de `hoy` con hechos ya depurados y guarda el resultado."""
     T = fecha_foto_prediccion(hoy)
-    predicciones = puntuar_foto(modelo, umbrales, foto_actual(hechos, T, solo_estandar))
+    predicciones = puntuar_foto(modelo, umbrales, foto_actual(hechos, T, poblacion))
     almacen.guardar_predicciones(predicciones, T, version)
     por_nivel = predicciones.group_by("nivel").len().sort("nivel")
     return {
@@ -75,7 +76,7 @@ async def entrenar(
     fuente: FuenteHechosChurn,
     almacen: AlmacenModelos,
     hoy: date,
-    solo_estandar: bool = True,
+    poblacion: Poblacion = Poblacion.CON_GRACIA,
     optuna_trials: int = 0,
     n_jobs: int = 2,
     min_filas: int = 50_000,
@@ -86,11 +87,11 @@ async def entrenar(
     Propaga DatasetInvalido sin guardar nada.
     """
     hechos, depuracion = depurar(await fuente.extraer())
-    dataset = construir_dataset(hechos, fotos_entrenables(hoy), solo_estandar)
+    dataset = construir_dataset(hechos, fotos_entrenables(hoy), poblacion)
     calidad = validar(dataset, min_filas=min_filas)
     resultado = entrenar_modelo(dataset, n_jobs=n_jobs, optuna_trials=optuna_trials)
     version = version or _version_nueva()
-    almacen.guardar_modelo(version, resultado, dataset, calidad, depuracion, solo_estandar)
+    almacen.guardar_modelo(version, resultado, dataset, calidad, depuracion, poblacion)
     resumen = {
         "version": version,
         "promovido": resultado.promovido,
@@ -103,30 +104,39 @@ async def entrenar(
     }
     if resultado.promovido:
         resumen["predicciones"] = _puntuar_hechos(
-            hechos, resultado.modelo, resultado.umbrales, version, almacen, hoy, solo_estandar
+            hechos, resultado.modelo, resultado.umbrales, version, almacen, hoy, poblacion
         )
     return resumen
+
+
+def poblacion_de_metadata(meta: dict) -> Poblacion:
+    """Población con la que se entrenó un modelo; los modelos antiguos solo traen `solo_estandar`."""
+    if meta.get("poblacion") is not None:
+        return Poblacion(meta["poblacion"])
+    if meta.get("solo_estandar") is not None:
+        return Poblacion.resolver(None, meta["solo_estandar"])
+    return Poblacion.ESTANDAR
 
 
 async def puntuar(
     fuente: FuenteHechosChurn,
     almacen: AlmacenModelos,
     hoy: date,
-    solo_estandar: bool = True,
+    poblacion: Poblacion | None = None,
 ) -> dict:
     """Puntúa la cartera del mes de `hoy` con el modelo vigente.
 
-    Usa `solo_estandar` del modelo; si `solo_estandar` difiere, avisa y gana el del modelo.
+    Usa la población del modelo; si `poblacion` se pide y difiere, avisa y gana la del modelo.
     """
     actual = almacen.cargar_actual()
     if actual is None:
         raise SinModeloActual("No hay modelo actual; ejecuta primero el entrenamiento")
     modelo, meta = actual
-    del_modelo = meta["solo_estandar"]
-    if solo_estandar != del_modelo:
+    del_modelo = poblacion_de_metadata(meta)
+    if poblacion is not None and poblacion is not del_modelo:
         logger.warning(
-            "solo_estandar=%s ignorado: el modelo %s se entrenó con solo_estandar=%s",
-            solo_estandar, meta["version"], del_modelo,
+            "poblacion=%s ignorada: el modelo %s se entrenó con poblacion=%s",
+            poblacion.value, meta["version"], del_modelo.value,
         )
     hechos, _ = depurar(await fuente.extraer())
     return _puntuar_hechos(

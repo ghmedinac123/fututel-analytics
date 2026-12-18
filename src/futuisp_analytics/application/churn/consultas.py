@@ -7,6 +7,8 @@ from typing import Protocol
 import polars as pl
 
 from futuisp_analytics.application.churn.evaluacion import RECOMENDACIONES
+from futuisp_analytics.application.churn.jobs import poblacion_de_metadata
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +157,7 @@ class ConsultasChurn:
         if filas_tramo is None:
             logger.warning("Versión %s sin filas_por_tramo; se informa 0", meta["version"])
             filas_tramo = {}
+        poblacion = poblacion_de_metadata(meta)
         return {
             "modelo_actual": {
                 "fecha_entrenamiento": meta["entrenado_en"],
@@ -173,7 +176,8 @@ class ConsultasChurn:
                     "churn_rate": round(calidad["tasa"] * 100, 2),
                     "filas": calidad["filas"],
                     "fotos": calidad["fotos"],
-                    "solo_estandar": meta.get("solo_estandar"),
+                    "solo_estandar": poblacion is Poblacion.ESTANDAR,
+                    "poblacion": poblacion.value,
                 },
                 "features_count": len(meta["variables"]),
             },

@@ -30,6 +30,9 @@ class DatasetInfo(BaseModel):
     filas: int | None = Field(None, description="Filas totales del dataset")
     fotos: int | None = Field(None, description="Fotos (cortes mensuales) del dataset")
     solo_estandar: bool | None = Field(None, description="Entrenado solo con clientes estándar")
+    poblacion: str | None = Field(
+        None, description="Población del modelo: estandar, con_gracia o todos"
+    )
 
 
 # ✅ ACTUALIZADO: Agregado total_facturas

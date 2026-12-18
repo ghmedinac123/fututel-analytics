@@ -9,6 +9,7 @@ from futuisp_analytics.application.churn import jobs
 from futuisp_analytics.application.churn.calidad import DatasetInvalido
 from futuisp_analytics.application.churn.dataset import foto_actual
 from futuisp_analytics.application.churn.hechos import HechosChurn
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.ml.almacen_churn import AlmacenChurn
 
 HOY = date(2026, 3, 15)
@@ -129,12 +130,35 @@ async def test_puntuar_usa_foto_del_dia_1(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_puntuar_usa_solo_estandar_del_modelo(tmp_path, caplog):
+async def test_puntuar_usa_poblacion_del_modelo(tmp_path, caplog):
     almacen = AlmacenChurn(tmp_path)
     fuente = FuenteFalsa()
     await jobs.entrenar(fuente, almacen, HOY, min_filas=1000, version="v1")
     base = (await jobs.puntuar(fuente, almacen, HOY))["filas"]
     with caplog.at_level("WARNING"):
-        resumen = await jobs.puntuar(fuente, almacen, HOY, solo_estandar=False)
+        resumen = await jobs.puntuar(fuente, almacen, HOY, Poblacion.TODOS)
     assert resumen["filas"] == base
-    assert "solo_estandar" in caplog.text
+    assert "poblacion" in caplog.text
+    assert "todos" in caplog.text
+
+
+def test_poblacion_de_metadata():
+    assert jobs.poblacion_de_metadata({"solo_estandar": True}) is Poblacion.ESTANDAR
+    assert jobs.poblacion_de_metadata({"solo_estandar": False}) is Poblacion.TODOS
+    assert jobs.poblacion_de_metadata(
+        {"poblacion": "con_gracia", "solo_estandar": False}
+    ) is Poblacion.CON_GRACIA
+    assert jobs.poblacion_de_metadata({}) is Poblacion.ESTANDAR
+
+
+@pytest.mark.asyncio
+async def test_entrenar_guarda_poblacion_en_metadata(tmp_path):
+    almacen = AlmacenChurn(tmp_path)
+    await jobs.entrenar(FuenteFalsa(), almacen, HOY, min_filas=1000, version="v1")
+    _, meta = almacen.cargar_actual()
+    assert meta["poblacion"] == "con_gracia" and meta["solo_estandar"] is False
+    await jobs.entrenar(
+        FuenteFalsa(), almacen, HOY, Poblacion.ESTANDAR, min_filas=1000, version="v2"
+    )
+    metas = {m["version"]: m for m in almacen.listar()}
+    assert metas["v2"]["poblacion"] == "estandar" and metas["v2"]["solo_estandar"] is True

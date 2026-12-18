@@ -6,6 +6,7 @@ import pytest
 from futuisp_analytics.application.churn import jobs
 from futuisp_analytics.application.churn.calidad import DatasetInvalido
 from futuisp_analytics.cli import churn as cli
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.infrastructure.database.connection import db_manager
 
 HILOS = ("OMP_NUM_THREADS", "POLARS_MAX_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
@@ -60,3 +61,25 @@ def test_main_ok_imprime_resumen(sin_bd, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(jobs, "puntuar", ok)
     assert cli.main(["puntuar", "--models-dir", str(tmp_path)]) == 0
     assert '"version": "v1"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("flags", "esperada"),
+    [
+        ([], Poblacion.CON_GRACIA),
+        (["--todos"], Poblacion.TODOS),
+        (["--poblacion", "estandar"], Poblacion.ESTANDAR),
+        (["--todos", "--poblacion", "estandar"], Poblacion.ESTANDAR),
+    ],
+)
+@pytest.mark.parametrize("accion", ["entrenar", "puntuar"])
+def test_poblacion_pasada_a_jobs(sin_bd, monkeypatch, tmp_path, accion, flags, esperada):
+    recibidas = []
+
+    async def captura(fuente, almacen, hoy, poblacion, **kwargs):
+        recibidas.append(poblacion)
+        return {}
+
+    monkeypatch.setattr(jobs, accion, captura)
+    assert cli.main([accion, "--models-dir", str(tmp_path), *flags]) == 0
+    assert recibidas == [esperada]

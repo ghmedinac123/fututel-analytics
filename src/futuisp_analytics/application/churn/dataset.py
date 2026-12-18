@@ -6,6 +6,7 @@ import polars as pl
 from futuisp_analytics.application.churn.hechos import HechosChurn
 from futuisp_analytics.application.churn.variables import VARIABLES, construir_variables
 from futuisp_analytics.domain.services.politica_cliente_estandar import PoliticaClienteEstandar
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 
 HORIZONTE_DIAS = 60
 VENTANA_FACTURA_DIAS = 45
@@ -41,7 +42,7 @@ def fotos_entrenables(
 
 
 def _poblacion(
-    hechos: HechosChurn, T: date, solo_estandar: bool, con_credito: bool
+    hechos: HechosChurn, T: date, poblacion: Poblacion, con_credito: bool
 ) -> pl.DataFrame:
     """Población en T con variables y `fr` (para etiquetar)."""
     cond = (
@@ -49,7 +50,7 @@ def _poblacion(
         & (pl.col("fr").is_null() | (pl.col("fr") >= pl.lit(T)))
         & (pl.col("antiguedad_meses") >= ANTIGUEDAD_MINIMA_MESES)
     )
-    if solo_estandar:
+    if poblacion.exige_plantilla_estandar:
         cond &= (pl.col("diapago") == PoliticaClienteEstandar.DIA_PAGO) & (
             pl.col("corteautomatico") == PoliticaClienteEstandar.DIAS_CORTE
         )
@@ -66,10 +67,10 @@ def _poblacion(
 
 
 def foto(
-    hechos: HechosChurn, T: date, solo_estandar: bool, con_credito: bool = False
+    hechos: HechosChurn, T: date, poblacion: Poblacion, con_credito: bool = False
 ) -> pl.DataFrame:
     """Variables en T de la población vigente; `con_credito` exige credito == 0."""
-    return _poblacion(hechos, T, solo_estandar, con_credito).drop("fr")
+    return _poblacion(hechos, T, poblacion, con_credito).drop("fr")
 
 
 def _con_etiqueta(df: pl.DataFrame, T: date) -> pl.DataFrame:
@@ -80,18 +81,20 @@ def _con_etiqueta(df: pl.DataFrame, T: date) -> pl.DataFrame:
 
 
 def construir_dataset(
-    hechos: HechosChurn, fotos: list[date], solo_estandar: bool = True
+    hechos: HechosChurn, fotos: list[date], poblacion: Poblacion = Poblacion.CON_GRACIA
 ) -> pl.DataFrame:
-    """Concatena las fotos con su etiqueta `y`."""
-    partes = [_con_etiqueta(_poblacion(hechos, T, solo_estandar, False), T) for T in fotos]
+    """Concatena las fotos con su etiqueta `y`. No filtra por `credito` (no hay historial)."""
+    partes = [_con_etiqueta(_poblacion(hechos, T, poblacion, False), T) for T in fotos]
     if not partes:
         return _vacio()
     return pl.concat(partes)
 
 
-def foto_actual(hechos: HechosChurn, T: date, solo_estandar: bool = True) -> pl.DataFrame:
-    """Foto de predicción en `T`: solo clientes sin crédito, sin etiqueta."""
-    return foto(hechos, T, solo_estandar, con_credito=True)
+def foto_actual(
+    hechos: HechosChurn, T: date, poblacion: Poblacion = Poblacion.CON_GRACIA
+) -> pl.DataFrame:
+    """Foto de predicción en `T`, sin etiqueta; excluye `credito` si la población lo pide."""
+    return foto(hechos, T, poblacion, con_credito=poblacion.excluye_promesas)
 
 
 def _vacio() -> pl.DataFrame:

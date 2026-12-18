@@ -153,6 +153,7 @@ def test_info_incluye_metricas_heredadas_y_nuevas(client, con_datos):
     assert m["baseline"] == {"pr_auc": 0.1} and m["promovido"] is True
     assert m["umbrales_nivel"] == UMBRALES and m["calidad"]["filas"] == 1000
     assert d["modelo_actual"]["dataset"]["solo_estandar"] is True
+    assert d["modelo_actual"]["dataset"]["poblacion"] == "estandar"
     assert d["modelo_actual"]["dataset"]["churn_rate"] == 2.0
     assert d["modelo_actual"]["dataset"]["samples_train"] == 700
     assert d["modelo_actual"]["dataset"]["samples_test"] == 200
@@ -235,3 +236,15 @@ def test_metadata_corrupta_503(client, almacen, con_datos):
     assert client.get("/api/v1/ml/model/info").status_code == 503
     assert client.get("/api/v1/ml/model/list").status_code == 503
     assert client.get("/api/v1/ml/predict/churn/batch").status_code == 503
+
+
+def test_info_poblacion_del_modelo_con_metadata_nueva(client, almacen, con_datos):
+    meta = {**META, "poblacion": "con_gracia", "solo_estandar": False}
+    (almacen._raiz / "metadata.json").write_text(json.dumps([meta]))
+    d = client.get("/api/v1/ml/model/info").json()
+    assert d["modelo_actual"]["dataset"]["poblacion"] == "con_gracia"
+    assert d["modelo_actual"]["dataset"]["solo_estandar"] is False
+
+
+def test_batch_acepta_poblacion_ignorada(client, con_datos):
+    assert client.get("/api/v1/ml/predict/churn/batch?poblacion=todos").status_code == 200
