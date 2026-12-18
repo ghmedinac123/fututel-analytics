@@ -31,8 +31,11 @@ def hechos(clientes, facturas) -> HechosChurn:
         orient="row",
     )
     f = pl.DataFrame(
-        [(i, e, 50.0, None) for i, e in facturas],
-        schema={"idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64, "fp": pl.Date},
+        [(i, e, 50.0, None, None) for i, e in facturas],
+        schema={
+            "idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64,
+            "fp": pl.Date, "vencimiento": pl.Date,
+        },
         orient="row",
     )
     s = pl.DataFrame(schema={"idcliente": pl.Int64, "fecha": pl.Date})

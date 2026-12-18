@@ -42,11 +42,14 @@ def _hechos_sinteticos() -> HechosChurn:
                 fp = None if (fr - emitido).days < 40 else emitido + timedelta(days=28)
             else:
                 fp = emitido + timedelta(days=3)
-            facturas.append((i, emitido, 50.0, fp))
+            facturas.append((i, emitido, 50.0, fp, emitido + timedelta(days=1)))
     return HechosChurn(
         facturas=pl.DataFrame(
             facturas,
-            schema={"idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64, "fp": pl.Date},
+            schema={
+                "idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64,
+                "fp": pl.Date, "vencimiento": pl.Date,
+            },
             orient="row",
         ),
         clientes=pl.DataFrame(

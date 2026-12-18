@@ -5,6 +5,7 @@ from dataclasses import replace
 import polars as pl
 
 from futuisp_analytics.application.churn.hechos import HechosChurn
+from futuisp_analytics.application.churn.suspension import expr_respaldo_vencimiento
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,8 @@ def depurar(hechos: HechosChurn) -> tuple[HechosChurn, dict[str, int]]:
     """Aplica las reglas de depuración y devuelve hechos limpios y conteos.
 
     Orden: facturas_sin_fecha, retirados_sin_fecha, reactivados (solo conteo),
-    facturas_post_retiro (emitido > fr + 45 días), retirados_sin_facturas.
+    facturas_post_retiro (emitido > fr + 45 días), retirados_sin_facturas;
+    vencimientos_respaldo solo cuenta las facturas con vencimiento inválido.
     """
     facturas, sin_fecha = _sin_fecha_emision(hechos.facturas)
     actual = replace(hechos, facturas=facturas)
@@ -65,12 +67,15 @@ def depurar(hechos: HechosChurn) -> tuple[HechosChurn, dict[str, int]]:
     )["id"]
     actual = _excluir_clientes(actual, ids_sin_fact)
 
+    respaldos = actual.facturas.select(expr_respaldo_vencimiento().sum()).item()
+
     conteos = {
         "facturas_sin_fecha": sin_fecha,
         "retirados_sin_fecha": ids_sin_fr.len(),
         "reactivados": reactivados,
         "facturas_post_retiro": post_retiro,
         "retirados_sin_facturas": ids_sin_fact.len(),
+        "vencimientos_respaldo": int(respaldos or 0),
     }
     logger.info("Depuración de hechos: %s", conteos)
     return actual, conteos

@@ -4,10 +4,8 @@ from datetime import date
 import polars as pl
 
 from futuisp_analytics.application.churn.hechos import HechosChurn
-from futuisp_analytics.domain.services.reglas_pago import (
-    DIA_CORTE_DEFECTO,
-    DIA_OPTIMO_MAX,
-)
+from futuisp_analytics.application.churn.suspension import expr_dias_suspension
+from futuisp_analytics.domain.services.reglas_pago import DIAS_OPTIMO
 
 VARIABLES: tuple[str, ...] = (
     "facturas_vencidas",
@@ -36,14 +34,15 @@ def _facturas_a_t(hechos: HechosChurn, T: date) -> pl.DataFrame:
     """Facturas emitidas antes de T con el estado de pago visto desde T."""
     clientes = hechos.clientes.select(
         pl.col("id").alias("idcliente"),
-        # Replica vectorizada de reglas_pago.corte_efectivo.
-        pl.col("corteautomatico").fill_null(DIA_CORTE_DEFECTO).alias("corte"),
+        "diapago",
+        "corteautomatico",
         pl.col("zona").cast(pl.Float64),
     )
     pagado = pl.col("fp").is_not_null() & (pl.col("fp") < T)
     return (
         hechos.facturas.filter(pl.col("emitido") < T)
         .join(clientes, on="idcliente", how="inner")
+        .with_columns(expr_dias_suspension())
         .with_columns(
             pagado.alias("pagado"),
             (pl.lit(T) - pl.col("emitido")).dt.total_days().alias("edad"),
@@ -53,7 +52,7 @@ def _facturas_a_t(hechos: HechosChurn, T: date) -> pl.DataFrame:
             .then((pl.col("fp") - pl.col("emitido")).dt.total_days())
             .otherwise(None)
             .alias("dias"),
-            (~pl.col("pagado") & (pl.col("edad") >= pl.col("corte") + 1)).alias("vencida"),
+            (~pl.col("pagado") & (pl.col("edad") > pl.col("dias_susp"))).alias("vencida"),
             (pl.col("edad") <= _V3).alias("en3"),
             (pl.col("edad") <= _V6).alias("en6"),
         )
@@ -76,8 +75,12 @@ def _tickets(hechos: HechosChurn, T: date) -> pl.DataFrame:
 def construir_variables(hechos: HechosChurn, T: date) -> pl.DataFrame:
     """Una fila por cliente con facturas previas a T: variables y auxiliares."""
     f = _facturas_a_t(hechos, T)
-    puntual = pl.col("pagado") & (pl.col("dias") <= DIA_OPTIMO_MAX)
-    tardio = pl.col("pagado") & (pl.col("dias") > pl.col("corte"))
+    puntual = (
+        pl.col("pagado")
+        & (pl.col("dias") < DIAS_OPTIMO)
+        & (pl.col("dias") <= pl.col("dias_susp"))
+    )
+    tardio = pl.col("pagado") & (pl.col("dias") > pl.col("dias_susp"))
     dias_3m = pl.col("dias").filter(pl.col("en3")).mean()
     dias_3a6m = pl.col("dias").filter(pl.col("en6") & ~pl.col("en3")).mean()
 

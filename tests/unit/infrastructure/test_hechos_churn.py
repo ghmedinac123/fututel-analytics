@@ -4,6 +4,7 @@ import polars as pl
 import pytest
 
 from futuisp_analytics.infrastructure.ml.hechos_churn import (
+    _SQL_FACTURAS,
     ExtractorHechosChurn,
     fecha_segura,
 )
@@ -25,7 +26,7 @@ class _Session:
 
     def __init__(self, facturas=(), clientes=(), soporte=(), contactos=()):
         self.respuestas = {
-            "FROM facturas": (["idcliente", "emitido", "total", "fp"], list(facturas)),
+            "FROM facturas": (["idcliente", "emitido", "total", "fp", "vencimiento"], list(facturas)),
             "FROM usuarios u": (
                 ["id", "estado", "fecha_retirado", "diapago", "corteautomatico", "zona", "credito"],
                 list(clientes)),
@@ -42,6 +43,17 @@ class _Session:
             if clave in sql:
                 return _Result(columnas, filas)
         raise AssertionError(sql)
+
+
+def test_sql_facturas_extrae_vencimiento():
+    assert "CAST(f.vencimiento AS CHAR) AS vencimiento" in str(_SQL_FACTURAS)
+
+
+@pytest.mark.asyncio
+async def test_vencimiento_valido_se_convierte_a_fecha():
+    s = _Session(facturas=[(1, "2026-01-01", 10.0, None, "2026-01-02")])
+    h = await ExtractorHechosChurn(s).extraer()
+    assert h.facturas["vencimiento"][0] == date(2026, 1, 2)
 
 
 def test_fechas_basura_a_null():
@@ -68,13 +80,15 @@ async def test_retirado_con_fecha():
 @pytest.mark.asyncio
 async def test_esquemas():
     s = _Session(
-        facturas=[(1, "2026-01-01", 50000.0, "0000-00-00")],
+        facturas=[(1, "2026-01-01", 50000.0, "0000-00-00", "0000-00-00")],
         clientes=[(1, "ACTIVO", "0000-00-00", 2, 15, 3, 0)],
         soporte=[(1, "2026-01-03")],
     )
     h = await ExtractorHechosChurn(s).extraer()
     assert dict(h.facturas.schema) == {
-        "idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64, "fp": pl.Date}
+        "idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64, "fp": pl.Date,
+        "vencimiento": pl.Date}
+    assert h.facturas["vencimiento"][0] is None
     assert dict(h.clientes.schema) == {
         "id": pl.Int64, "estado": pl.Utf8, "fr": pl.Date, "fecha_retirado_cruda": pl.Date,
         "diapago": pl.Int64, "corteautomatico": pl.Int64, "zona": pl.Int64, "credito": pl.Int8}

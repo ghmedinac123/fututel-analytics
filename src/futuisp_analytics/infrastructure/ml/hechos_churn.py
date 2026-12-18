@@ -14,7 +14,8 @@ _SQL_FACTURAS = text("""
     SELECT f.idcliente AS idcliente,
            CAST(f.emitido AS CHAR) AS emitido,
            f.total AS total,
-           CAST(op.fecha_pago AS CHAR) AS fp
+           CAST(op.fecha_pago AS CHAR) AS fp,
+           CAST(f.vencimiento AS CHAR) AS vencimiento
     FROM facturas f
     LEFT JOIN (
         SELECT nfactura, MIN(fecha_pago) AS fecha_pago
@@ -77,7 +78,7 @@ class ExtractorHechosChurn:
     async def extraer(self) -> HechosChurn:
         """Lee facturas, clientes y soporte con fechas normalizadas."""
         facturas = (await self._leer(_SQL_FACTURAS)).with_columns(
-            fecha_segura("emitido"), fecha_segura("fp")
+            fecha_segura("emitido"), fecha_segura("fp"), fecha_segura("vencimiento")
         )
         clientes = (await self._leer(_SQL_CLIENTES)).with_columns(
             fecha_segura("fecha_retirado").alias("fecha_retirado_cruda")
@@ -94,6 +95,7 @@ class ExtractorHechosChurn:
             facturas=_con_esquema(facturas, {
                 "idcliente": pl.Int64, "emitido": pl.Date,
                 "total": pl.Float64, "fp": pl.Date,
+                "vencimiento": pl.Date,
             }),
             clientes=_con_esquema(clientes, {
                 "id": pl.Int64, "estado": pl.Utf8, "fr": pl.Date,

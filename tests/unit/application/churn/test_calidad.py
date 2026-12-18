@@ -24,10 +24,12 @@ def _clientes(filas: list[dict]) -> pl.DataFrame:
 
 
 def _facturas(filas: list[tuple]) -> pl.DataFrame:
-    esquema = {"idcliente": pl.Int64, "emitido": pl.Date,
-               "total": pl.Float64, "fp": pl.Date}
+    """filas: (idcliente, emitido[, vencimiento]); sin vencimiento = nulo."""
+    esquema = {"idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64,
+               "fp": pl.Date, "vencimiento": pl.Date}
     return pl.DataFrame(
-        [{"idcliente": c, "emitido": e, "total": 10.0, "fp": None} for c, e in filas],
+        [{"idcliente": f[0], "emitido": f[1], "total": 10.0, "fp": None,
+          "vencimiento": f[2] if len(f) > 2 else None} for f in filas],
         schema=esquema,
     )
 
@@ -99,8 +101,29 @@ def test_claves_de_conteo_completas():
     _, cuenta = depurar(_hechos([], []))
     assert set(cuenta) == {
         "facturas_sin_fecha", "retirados_sin_fecha", "reactivados",
-        "facturas_post_retiro", "retirados_sin_facturas",
+        "facturas_post_retiro", "retirados_sin_facturas", "vencimientos_respaldo",
     }
+
+
+def test_vencimientos_respaldo_solo_cuenta_y_no_excluye():
+    h = _hechos(
+        [{"id": 1, "estado": "ACTIVO"}],
+        [(1, date(2024, 1, 1)), (1, date(2024, 2, 1)),
+         (1, date(2024, 3, 1), date(2024, 3, 2)),  # válido
+         (1, date(2024, 4, 1), date(2024, 5, 3))],  # fuera de rango (32 días)
+    )
+    depurado, cuenta = depurar(h)
+    assert cuenta["vencimientos_respaldo"] == 3
+    assert depurado.facturas.height == 4
+
+
+def test_vencimientos_respaldo_dos_con_vencimiento_nulo():
+    h = _hechos(
+        [{"id": 1, "estado": "ACTIVO"}],
+        [(1, date(2024, 1, 1)), (1, date(2024, 2, 1))],
+    )
+    _, cuenta = depurar(h)
+    assert cuenta["vencimientos_respaldo"] == 2
 
 
 def _dataset(fotos: dict[date, tuple[int, int]]) -> pl.DataFrame:

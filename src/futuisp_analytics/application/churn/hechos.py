@@ -9,7 +9,8 @@ import polars as pl
 class HechosChurn:
     """Tablas crudas con fechas normalizadas.
 
-    facturas: idcliente Int64, emitido Date, total Float64, fp Date (null = sin pago).
+    facturas: idcliente Int64, emitido Date, total Float64, fp Date (null = sin pago),
+        vencimiento Date (null si falta o es inválido).
     clientes: id, estado, fr (null si no RETIRADO), fecha_retirado_cruda, diapago,
         corteautomatico, zona (Int64), credito Int8.
     soporte: idcliente Int64, fecha Date.

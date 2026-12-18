@@ -24,9 +24,6 @@ DIA_CORTE_DEFECTO = PoliticaClienteEstandar.DIAS_CORTE
 VENCIMIENTO_MAX_DIAS = 31
 DIAS_CRITICO_TRAS_SUSPENSION = 14
 
-# Obsoleto: se conserva solo por compatibilidad hasta la Task 6.
-DIA_OPTIMO_MAX = 10
-
 PESOS: dict[PeriodoPago, int] = {
     PeriodoPago.OPTIMO: 100,
     PeriodoPago.ACEPTABLE: 75,

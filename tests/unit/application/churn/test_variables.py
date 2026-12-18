@@ -14,16 +14,20 @@ def d(dias_antes: int) -> date:
     return T - timedelta(days=dias_antes)
 
 
-def hechos(facturas, tickets=(), corte=15, zona=3) -> HechosChurn:
+def hechos(facturas, tickets=(), corte=15, zona=3, diapago=1) -> HechosChurn:
+    """facturas: (idcliente, emitido, total, fp[, vencimiento]); sin vencimiento = nulo."""
     f = pl.DataFrame(
-        facturas,
-        schema={"idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64, "fp": pl.Date},
+        [tuple(r) + (None,) * (5 - len(r)) for r in facturas],
+        schema={
+            "idcliente": pl.Int64, "emitido": pl.Date, "total": pl.Float64,
+            "fp": pl.Date, "vencimiento": pl.Date,
+        },
         orient="row",
     )
     clientes = pl.DataFrame(
         {
             "id": [1], "estado": ["ACTIVO"], "fr": [None], "fecha_retirado_cruda": [None],
-            "diapago": [1], "corteautomatico": [corte], "zona": [zona], "credito": [0],
+            "diapago": [diapago], "corteautomatico": [corte], "zona": [zona], "credito": [0],
         },
         schema={
             "id": pl.Int64, "estado": pl.Utf8, "fr": pl.Date, "fecha_retirado_cruda": pl.Date,
@@ -138,3 +142,48 @@ def test_columnas_y_tipos():
         assert df.schema[c] == pl.Float64, c
     assert df.schema["usuario_id"] == pl.Int64 and df.schema["total_facturas"] == pl.Int64
     assert df.schema["ultima_emision"] == pl.Date
+
+
+def _vencidas(emitido, venc, diapago, corte, t, fp=None):
+    h = hechos([(1, emitido, 10.0, fp, venc)], corte=corte, diapago=diapago)
+    return construir_variables(h, t).row(0, named=True)
+
+
+def test_vencida_estandar_por_vencimiento_real():
+    emitido, venc = date(2026, 12, 1), date(2026, 12, 2)  # s = 1 + 15 = 16
+    assert _vencidas(emitido, venc, 2, 15, date(2026, 12, 17))["facturas_vencidas"] == 0
+    assert _vencidas(emitido, venc, 2, 15, date(2026, 12, 18))["facturas_vencidas"] == 1
+
+
+def test_vencida_con_plantilla_distinta():
+    emitido, venc = date(2026, 12, 1), date(2026, 12, 3)  # s = 2 + 23 = 25
+    assert _vencidas(emitido, venc, 3, 23, date(2026, 12, 26))["facturas_vencidas"] == 0
+    assert _vencidas(emitido, venc, 3, 23, date(2026, 12, 27))["facturas_vencidas"] == 1
+
+
+def test_pago_tardio_respecto_a_suspension():
+    emitido, venc = date(2026, 12, 1), date(2026, 12, 3)  # s = 25
+    t = date(2027, 1, 20)
+    a_tiempo = _vencidas(emitido, venc, 3, 23, t, fp=date(2026, 12, 26))  # d = 25
+    tarde = _vencidas(emitido, venc, 3, 23, t, fp=date(2026, 12, 27))  # d = 26
+    assert a_tiempo["pagos_tardios_3m"] == 0 and tarde["pagos_tardios_3m"] == 1
+
+
+def test_puntual_exige_menos_de_diez_dias():
+    emitido, venc = date(2026, 12, 1), date(2026, 12, 2)
+    t = date(2027, 1, 20)
+    assert _vencidas(emitido, venc, 2, 15, t, fp=date(2026, 12, 10))["pagos_puntuales_3m"] == 1  # d=9
+    assert _vencidas(emitido, venc, 2, 15, t, fp=date(2026, 12, 11))["pagos_puntuales_3m"] == 0  # d=10
+
+
+def test_puntual_no_si_pago_pasa_la_suspension():
+    # Vencimiento = emisión y corte 3: s = 3, un pago en d=5 es tardío y no puntual.
+    r = _vencidas(date(2026, 12, 1), date(2026, 12, 1), 2, 3, date(2027, 1, 20), fp=date(2026, 12, 6))
+    assert r["pagos_puntuales_3m"] == 0 and r["pagos_tardios_3m"] == 1
+
+
+def test_vencimiento_invalido_usa_respaldo_por_diapago():
+    # Sin vencimiento y diapago=2: desfase 1 -> s = 16 igual que el estándar.
+    emitido = date(2026, 12, 1)
+    assert _vencidas(emitido, None, 2, 15, date(2026, 12, 17))["facturas_vencidas"] == 0
+    assert _vencidas(emitido, None, 2, 15, date(2026, 12, 18))["facturas_vencidas"] == 1
