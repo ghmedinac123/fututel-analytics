@@ -85,7 +85,13 @@ def test_consulta_base_incluye_vencimiento_y_diapago():
     assert {"vencimiento", "diapago", "corteautomatico", "fecha_primer_pago"} <= columnas
 
 
-def test_consulta_base_excluye_facturas_sin_emision():
-    """Regresión: una factura con emitido NULL ('0000-00-00') rompía el historial con 500."""
+def test_consulta_base_excluye_facturas_sin_emision_valida():
+    """Regresión: emitido '0000-00-00' llega como texto y rompía el historial con 500."""
     sql = str(FacturaRepositoryImpl._consulta_base().compile()).lower()
-    assert "facturas.emitido is not null" in sql
+    assert "facturas.emitido >" in sql
+
+
+def test_vencimiento_cero_como_texto_usa_respaldo():
+    """Regresión: el driver entrega '0000-00-00' como str; antes daba TypeError (500)."""
+    a = _analizar(vencimiento="0000-00-00", diapago=2, corteautomatico=15)
+    assert a.fecha_corte_real == date(2026, 12, 17)

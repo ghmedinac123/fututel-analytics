@@ -29,7 +29,7 @@ def construir_query_ranking(buscar: str | None, poblacion: Poblacion) -> tuple[s
     filtros_sql = [
         "u.estado = 'ACTIVO'",
         "f.total > 0",
-        "f.emitido IS NOT NULL",  # '0000-00-00' llega como NULL
+        "f.emitido > '1000-01-01'",  # excluye fechas '0000-00-00'
         "f.estado != 'Anulado'",
         # Excluye facturas sin pago aún dentro del plazo (NULL-safe por LEFT JOIN av)
         "NOT (op.fecha_pago IS NULL AND LOWER(TRIM(f.estado)) <> 'pagado' "

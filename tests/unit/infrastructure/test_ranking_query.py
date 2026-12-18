@@ -88,4 +88,4 @@ def test_buscar_escapa_comodines_like():
 
 def test_excluye_facturas_sin_emision():
     sql, _ = construir_query_ranking(None, Poblacion.TODOS)
-    assert "f.emitido IS NOT NULL" in sql
+    assert "f.emitido > '1000-01-01'" in sql

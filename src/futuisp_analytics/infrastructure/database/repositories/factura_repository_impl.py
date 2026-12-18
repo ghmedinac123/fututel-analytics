@@ -26,6 +26,10 @@ from futuisp_analytics.infrastructure.database.models import (
 )
 
 
+FECHA_MINIMA_VALIDA = date(1000, 1, 1)
+"""Límite inferior de fechas reales; excluye '0000-00-00'."""
+
+
 class FacturaRepositoryImpl(FacturaRepository):
     """Implementación de repositorio de facturas."""
     
@@ -66,14 +70,16 @@ class FacturaRepositoryImpl(FacturaRepository):
             .join(Usuario, Factura.idcliente == Usuario.id)
             .join(TblAvisoUser, TblAvisoUser.cliente == Usuario.id)
             .outerjoin(subq_operaciones, subq_operaciones.c.nfactura == Factura.id)
-            .where(Factura.emitido.is_not(None))  # '0000-00-00' llega como NULL
+            # MariaDB guarda fechas '0000-00-00' que el driver entrega como str: fuera.
+            .where(Factura.emitido > FECHA_MINIMA_VALIDA)
         )
 
     @staticmethod
     def _analisis_de_fila(row) -> AnalisisPago:
         """Convierte una fila de factura en `AnalisisPago` con la suspensión real."""
+        vencimiento = row.vencimiento if isinstance(row.vencimiento, date) else None
         dias_susp = dias_suspension_de_fechas(
-            row.emitido, row.vencimiento, row.diapago, row.corteautomatico
+            row.emitido, vencimiento, row.diapago, row.corteautomatico
         )
         fecha_pago_date = None
         dias_hasta_pago = None
