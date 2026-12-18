@@ -34,7 +34,8 @@ def construir_query_ranking(buscar: str | None, solo_estandar: bool) -> tuple[st
         params["buscar"] = f"%{_escapar_like(buscar)}%"
 
     where_clause = " AND ".join(filtros_sql)
-    periodo = sql_periodo(_DIAS, _CORTE, _PAGADO)
+    # Puente temporal: la Task 3 usa la suspensión real
+    periodo = sql_periodo(_DIAS, f"({sql_corte(_CORTE)} + 1)", _PAGADO)
 
     query = f"""
         SELECT

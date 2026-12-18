@@ -21,7 +21,7 @@ def test_query_sin_filtro_si_false():
 def test_optimo_incluye_adelantados():
     sql, _ = construir_query_ranking(None, True)
     assert "BETWEEN 0 AND 10" not in sql
-    assert "<= 10" in sql
+    assert "< 10" in sql
 
 
 def test_excluye_en_plazo():
@@ -45,7 +45,7 @@ def test_un_solo_case_de_periodo():
     sql, _ = construir_query_ranking(None, True)
     esperado = sql_periodo(
         "DATEDIFF(op.fecha_pago, f.emitido)",
-        "av.corteautomatico",
+        "(COALESCE(av.corteautomatico, 15) + 1)",
         "op.fecha_pago IS NOT NULL",
     )
     assert sql.count(esperado) == 1

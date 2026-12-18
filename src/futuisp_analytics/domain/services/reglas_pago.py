@@ -24,9 +24,8 @@ DIA_CORTE_DEFECTO = PoliticaClienteEstandar.DIAS_CORTE
 VENCIMIENTO_MAX_DIAS = 31
 DIAS_CRITICO_TRAS_SUSPENSION = 14
 
-# Obsoletos, se conservan solo por compatibilidad hasta la Task 2.
-DIA_OPTIMO_MAX = 10  # obsoleto: lo eliminan las tasks 2 y 6
-DIA_LIMITE_CRITICO = 30  # obsoleto: lo elimina la task 2
+# Obsoleto: se conserva solo por compatibilidad hasta la Task 6.
+DIA_OPTIMO_MAX = 10
 
 PESOS: dict[PeriodoPago, int] = {
     PeriodoPago.OPTIMO: 100,
@@ -96,18 +95,6 @@ def periodo_de_pago(dias_pago: int, dias_susp: int) -> PeriodoPago:
 def dias_mora(dias_pago: int, dias_susp: int) -> int:
     """Días de pago posteriores a la suspensión (0 si pagó a tiempo)."""
     return max(dias_pago - dias_susp, 0)
-
-
-def periodo_por_dias(dias: int, corte: int | None) -> PeriodoPago:
-    """Clasifica un pago según los días transcurridos desde la emisión."""
-    corte = corte_efectivo(corte)
-    if dias <= DIA_OPTIMO_MAX:  # incluye pagos adelantados (< 0)
-        return PeriodoPago.OPTIMO
-    if dias <= corte:
-        return PeriodoPago.ACEPTABLE
-    if dias <= DIA_LIMITE_CRITICO:
-        return PeriodoPago.CRITICO
-    return PeriodoPago.PENDIENTE
 
 
 def puntos_ponderados(
