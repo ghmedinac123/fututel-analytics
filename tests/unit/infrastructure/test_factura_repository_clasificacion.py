@@ -83,3 +83,9 @@ def test_consulta_base_incluye_vencimiento_y_diapago():
     consulta = FacturaRepositoryImpl._consulta_base()
     columnas = {c.name for c in consulta.selected_columns}
     assert {"vencimiento", "diapago", "corteautomatico", "fecha_primer_pago"} <= columnas
+
+
+def test_consulta_base_excluye_facturas_sin_emision():
+    """Regresión: una factura con emitido NULL ('0000-00-00') rompía el historial con 500."""
+    sql = str(FacturaRepositoryImpl._consulta_base().compile()).lower()
+    assert "facturas.emitido is not null" in sql

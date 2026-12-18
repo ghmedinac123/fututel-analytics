@@ -25,7 +25,7 @@ def _normalizar(buscar: str | None) -> str | None:
 
 def clave_snapshot(buscar: str | None, poblacion: Poblacion) -> str:
     buscar = _normalizar(buscar)
-    parte = buscar.lower() if buscar else "all"
+    parte = f"q:{buscar.lower()}" if buscar else "all"  # "q:" evita chocar con "all"
     return f"ranking:snapshot:{parte}:pob:{poblacion.value}"
 
 

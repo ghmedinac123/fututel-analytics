@@ -77,9 +77,14 @@ def _caso(filas):
 FILAS = [(1, 6, 0, 0, 0), (2, 3, 0, 3, 0), (3, 0, 0, 0, 6), (4, 6, 0, 0, 0), (5, 3, 0, 3, 0)]
 
 
+def test_buscar_all_no_pisa_el_snapshot_completo():
+    """Regresión: buscar "all" reutilizaba la clave del ranking completo."""
+    assert clave_snapshot("all", Poblacion.CON_GRACIA) != clave_snapshot(None, Poblacion.CON_GRACIA)
+
+
 def test_clave_snapshot():
     assert clave_snapshot(None, Poblacion.CON_GRACIA) == "ranking:snapshot:all:pob:con_gracia"
-    assert clave_snapshot("ab", Poblacion.TODOS) == "ranking:snapshot:ab:pob:todos"
+    assert clave_snapshot("ab", Poblacion.TODOS) == "ranking:snapshot:q:ab:pob:todos"
     assert clave_snapshot(None, Poblacion.ESTANDAR) != clave_snapshot(None, Poblacion.TODOS)
 
 

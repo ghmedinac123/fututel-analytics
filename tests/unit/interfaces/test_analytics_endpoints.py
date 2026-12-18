@@ -136,3 +136,46 @@ def test_cache_clear_invalida_tambien_el_memo(monkeypatch):
     r = TestClient(app).delete("/api/v1/analytics/cache/clear", params={"pattern": "ranking:*"})
     assert r.status_code == 200 and r.json()["keys_deleted"] == 3
     assert patrones == ["ranking:*"]
+
+
+def test_annual_analysis_resuelve_el_anio_de_la_ruta(monkeypatch):
+    """Regresión: `{año}` (no ASCII) no era parámetro para Starlette y la ruta daba 404."""
+    from futuisp_analytics.interfaces.api.v1.endpoints import analytics
+    from futuisp_analytics.infrastructure.database.connection import get_db_session
+
+    llamadas = []
+
+    class CasoAnualFalso:
+        def __init__(self, repo):
+            pass
+
+        async def execute(self, **kwargs):
+            llamadas.append(kwargs)
+            return {"año": kwargs["año"]}
+
+    async def sin_cache(redis, key, ttl, calcular):
+        return await calcular()
+
+    monkeypatch.setattr(analytics, "FacturaRepositoryImpl", lambda session: None)
+    monkeypatch.setattr(analytics, "ObtenerAnalisisAnual", CasoAnualFalso)
+    monkeypatch.setattr(analytics, "cacheado", sin_cache)
+    app.dependency_overrides[get_db_session] = lambda: None
+    try:
+        c = TestClient(app)
+        r = c.get("/api/v1/analytics/annual-analysis/2026?poblacion=todos")
+        assert r.status_code == 200
+        assert r.json() == {"año": 2026}
+        assert llamadas[-1]["año"] == 2026
+        assert llamadas[-1]["poblacion"] is Poblacion.TODOS
+        assert c.get("/api/v1/analytics/annual-analysis/2019").status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_rutas_sin_parametros_no_ascii():
+    """Starlette solo reconoce `{nombre}` ASCII; cualquier otro queda como texto literal."""
+    import re
+
+    for ruta in app.routes:
+        for nombre in re.findall(r"\{([^}:]+)", getattr(ruta, "path", "")):
+            assert nombre.isascii(), f"{ruta.path}: parámetro no ASCII '{nombre}'"

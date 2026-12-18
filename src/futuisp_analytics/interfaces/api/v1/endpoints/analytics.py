@@ -144,9 +144,9 @@ async def obtener_historial_usuario_endpoint(
     return await cacheado(redis_cache, key, 600, calcular)
 
 
-@router.get("/annual-analysis/{año}")
+@router.get("/annual-analysis/{anio}")
 async def obtener_analisis_anual_endpoint(
-    año: int = Path(..., ge=2020, le=2030, description="Año a analizar"),
+    anio: int = Path(..., ge=2020, le=2030, description="Año a analizar"),
     zona_id: int | None = Query(None, description="Filtrar por zona"),
     poblacion: Poblacion | None = Query(None, description=POBLACION_DESC),
     solo_estandar: bool | None = Query(
@@ -164,11 +164,11 @@ async def obtener_analisis_anual_endpoint(
     """
     
     pob = Poblacion.resolver(poblacion, solo_estandar)
-    key = cache_key("annual", año, zona_id or "all", poblacion=pob)
+    key = cache_key("annual", anio, zona_id or "all", poblacion=pob)
 
     async def calcular():
         return await ObtenerAnalisisAnual(FacturaRepositoryImpl(session)).execute(
-            año=año, zona_id=zona_id, poblacion=pob
+            año=anio, zona_id=zona_id, poblacion=pob
         )
 
     return await cacheado(redis_cache, key, 1800, calcular)

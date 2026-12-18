@@ -84,3 +84,8 @@ def test_sin_fechas():
 def test_buscar_escapa_comodines_like():
     _, params = construir_query_ranking(r"ju_an%x\y", Poblacion.ESTANDAR)
     assert params["buscar"] == r"%ju\_an\%x\\y%"
+
+
+def test_excluye_facturas_sin_emision():
+    sql, _ = construir_query_ranking(None, Poblacion.TODOS)
+    assert "f.emitido IS NOT NULL" in sql

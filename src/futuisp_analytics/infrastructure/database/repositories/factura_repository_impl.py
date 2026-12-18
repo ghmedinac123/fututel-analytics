@@ -66,6 +66,7 @@ class FacturaRepositoryImpl(FacturaRepository):
             .join(Usuario, Factura.idcliente == Usuario.id)
             .join(TblAvisoUser, TblAvisoUser.cliente == Usuario.id)
             .outerjoin(subq_operaciones, subq_operaciones.c.nfactura == Factura.id)
+            .where(Factura.emitido.is_not(None))  # '0000-00-00' llega como NULL
         )
 
     @staticmethod
