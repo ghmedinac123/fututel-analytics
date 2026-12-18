@@ -184,3 +184,25 @@ El parámetro nuevo `poblacion` admite tres valores:
     - En Python, la fecha que recibe el caso de uso o el job. El contenedor está en `America/Bogota`.
 11. **Caché.** Las claves viejas `std0`/`std1` caducan solas (TTL del snapshot: 300 s). No hace falta purgarlas.
 12. **Alcance de la API.** Todos los endpoints que hoy reciben `solo_estandar` reciben `poblacion`: métricas del mes, historial, análisis anual, top, ranking, estadísticas y los de ML.
+
+## Decisión del usuario sobre los períodos (2026-12-18, regla final)
+
+Esta regla **sustituye** a la tabla de "La regla". Con `d` = días entre la emisión y el pago, y `s` = días entre la emisión y la suspensión:
+
+| Período | Regla | Estándar (emite el día 1 y suspende el 17) |
+|---|---|---|
+| ÓPTIMO (100) | `d < 10` y `d ≤ s`: del día de emisión al día 10, o por adelantado | Días 1 a 10 |
+| ACEPTABLE (75) | `d ≤ s`: del día 11 hasta el día de suspensión incluido, porque todavía no lo han cortado | Días 11 a 17 |
+| CRÍTICO (40) | `d ≤ s + 14`: después de la suspensión | Días 18 a 31 |
+| PENDIENTE (0) | Más tarde, o sin pago pasada la suspensión | — |
+
+**Otras reglas que se ajustan**
+- EN_PLAZO (no cuenta): sin pago y `hoy ≤ día de suspensión`.
+- Mora: `max(d − s, 0)`.
+- Vencida en el churn: sin pago y `T − emitido > s`.
+
+**Impacto medido** (simulación, último año, clientes estándar): cambian 6.456 de 51.635 facturas (12,5 %).
+- ÓPTIMO → ACEPTABLE: 4.364 facturas pagadas el día 11.
+- CRÍTICO → ACEPTABLE: 2.086 facturas pagadas el día 17.
+
+El score de quien paga el día 11 baja y el de quien paga el día de su corte sube. Lo decidió el usuario a sabiendas.

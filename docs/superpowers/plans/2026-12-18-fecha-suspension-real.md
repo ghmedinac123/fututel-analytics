@@ -27,17 +27,17 @@
 
   | Período | Condición |
   |---|---|
-  | ÓPTIMO | `d ≤ 10` y `d < s` |
-  | ACEPTABLE | `d < s` |
+  | ÓPTIMO | `d < 10` y `d ≤ s` (días 1 a 10 contando el de emisión, o pago adelantado) |
+  | ACEPTABLE | `d ≤ s` (del día 11 hasta el día de suspensión incluido) |
   | CRÍTICO | `d ≤ s + 14` |
   | PENDIENTE | En otro caso |
 
-  Constantes: `DIA_OPTIMO_MAX = 10`, `DIAS_CRITICO_TRAS_SUSPENSION = 14`.
+  Constantes: `DIAS_OPTIMO = 10` (sustituye a `DIA_OPTIMO_MAX`; la condición es `d < DIAS_OPTIMO`), `DIAS_CRITICO_TRAS_SUSPENSION = 14`.
 - Sin pago:
-  - EN_PLAZO si `dias_hoy < s` y el estado no es "pagado";
+  - EN_PLAZO si `dias_hoy ≤ s` y el estado no es "pagado";
   - si no, PENDIENTE o SIN_PAGO, como hoy.
-- Mora: `max(d − s + 1, 0)` si hay pago, y 0 si no.
-- Vencida (churn): sin pago antes de `T` y `(T − emitido) ≥ s`.
+- Mora: `max(d − s, 0)` si hay pago, y 0 si no.
+- Vencida (churn): sin pago antes de `T` y `(T − emitido) > s` (vencida desde el día siguiente a la suspensión).
 - "Pagado": `fp` es la fecha (sin hora) de `MIN(operaciones.fecha_pago)` con `cobrado > 0`. Siguen los filtros actuales `estado <> 'Anulado'` y `total > 0`.
 - Población:
 
@@ -106,20 +106,21 @@ from futuisp_analytics.domain.value_objects.periodo_pago import PeriodoPago as P
 def test_estandar_mismos_periodos_que_antes():
     s = R.dias_suspension(1, 2, 1, 31, 15)          # emite día 1, vence día 2, corte 15
     assert s == 16
-    assert [R.periodo_de_pago(d, s) for d in (-3, 10, 11, 15, 16, 30, 31)] == \
-        [P.OPTIMO, P.OPTIMO, P.ACEPTABLE, P.ACEPTABLE, P.CRITICO, P.CRITICO, P.PENDIENTE]
+    assert [R.periodo_de_pago(d, s) for d in (-3, 9, 10, 15, 16, 17, 30, 31)] == \
+        [P.OPTIMO, P.OPTIMO, P.ACEPTABLE, P.ACEPTABLE, P.ACEPTABLE, P.CRITICO, P.CRITICO, P.PENDIENTE]
 
 def test_gracia_especial_usa_su_suspension():
     s = R.dias_suspension(2, 3, 1, 31, 23)          # vence día 3, se suspende el 26
     assert s == 25
-    assert R.periodo_de_pago(24, s) == P.ACEPTABLE  # pagó el día 25
-    assert R.periodo_de_pago(25, s) == P.CRITICO    # pagó el día 26
+    assert R.periodo_de_pago(25, s) == P.ACEPTABLE  # pagó el día 26 (su día de suspensión)
+    assert R.periodo_de_pago(26, s) == P.CRITICO    # pagó el día 27
     assert R.periodo_de_pago(39, s) == P.CRITICO
     assert R.periodo_de_pago(40, s) == P.PENDIENTE
 
 def test_optimo_acotado_por_suspension():
     s = R.dias_suspension(0, 1, 1, 31, 5)           # suspensión al día 5
-    assert R.periodo_de_pago(5, s) == P.CRITICO
+    assert R.periodo_de_pago(5, s) == P.OPTIMO
+    assert R.periodo_de_pago(6, s) == P.CRITICO
 
 def test_vencimiento_invalido_usa_diapago():
     for dif in (None, -13, 32):
@@ -138,14 +139,14 @@ def test_de_fechas():
     assert R.dias_suspension_de_fechas(date(2026, 12, 1), date(2026, 12, 3), 3, 23) == 25
 
 def test_mora():
-    assert R.dias_mora(15, 16) == 0 and R.dias_mora(16, 16) == 1 and R.dias_mora(20, 16) == 5
+    assert R.dias_mora(16, 16) == 0 and R.dias_mora(17, 16) == 1 and R.dias_mora(20, 16) == 4
 ```
 
 Se conservan las pruebas de `score_centesimas` y `puntos_ponderados`.
 
 - [ ] **Paso 2: Pruebas que fallan** en `test_periodo_clasificador.py`.
-  - Se adaptan las existentes con `dias_susp=16` (`_c` pasa 16 en vez de `CORTE`). Esperados: día 16 ACEPTABLE, día 17 CRÍTICO, 2027-01-01 CRÍTICO y 2027-01-02 PENDIENTE.
-  - Se añade `test_gracia_especial_en_plazo`: `clasificar("No pagado", None, date(2026,12,1), 25, hoy=date(2026,12,25)) == EN_PLAZO`, y con `hoy=date(2026,12,26)` da `PENDIENTE`.
+  - Se adaptan las existentes con `dias_susp=16` (`_c` pasa 16 en vez de `CORTE`). Esperados: 12-10 ÓPTIMO, 12-11 ACEPTABLE, 12-17 ACEPTABLE, 12-18 CRÍTICO, 12-31 CRÍTICO y 2027-01-01 PENDIENTE. Sin pago: EN_PLAZO con `hoy=12-17` y PENDIENTE con `hoy=12-18`.
+  - Se añade `test_gracia_especial_en_plazo`: `clasificar("No pagado", None, date(2026,12,1), 25, hoy=date(2026,12,26)) == EN_PLAZO`, y con `hoy=date(2026,12,27)` da `PENDIENTE`.
 
 - [ ] **Paso 3: Pruebas que fallan** en `test_poblacion.py`.
 
@@ -167,7 +168,7 @@ def test_propiedades():
 - [ ] **Paso 4: Ejecutar y confirmar el fallo.** `.venv/bin/pytest -q tests/unit/domain` debe fallar por importación o atributo inexistente.
 - [ ] **Paso 5: Implementar** las interfaces de arriba.
   - `clasificar` normaliza `datetime` a `date`.
-  - Para EN_PLAZO, `(hoy − fecha_emision).days < dias_susp`.
+  - Para EN_PLAZO, `(hoy − fecha_emision).days <= dias_susp`.
   - Para el período, `periodo_de_pago((fp − emisión).days, dias_susp)`.
   - Docstrings en español con la tabla de períodos del spec.
   - Actualizar las descripciones de `PeriodoPago` en `domain/value_objects/periodo_pago.py`: "Pago antes de su suspensión", "Pago tras la suspensión (hasta 14 días)".
@@ -272,7 +273,7 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 - [ ] **Paso 1: Pruebas que fallan.**
   - **Filtro por población:** `construir_query_ranking(None, Poblacion.ESTANDAR)` contiene `filtro_poblacion_sql(ESTANDAR, "u", "av")`. Con `CON_GRACIA` contiene `NOT EXISTS (SELECT 1 FROM credito` y no `av.diapago = 2`. Con `TODOS` no contiene `credito`.
   - **Columnas leídas:** el SQL contiene `f.vencimiento`, `av.diapago` y `DATEDIFF(op.fecha_pago, f.emitido)`.
-  - **EN_PLAZO:** se excluye con `DATEDIFF(CURDATE(), f.emitido) < (` seguido de la expresión de suspensión, y solo si no está pagado (se adapta la prueba existente `test_en_plazo_excluye_solo_si_no_pagado`).
+  - **EN_PLAZO:** se excluye con `DATEDIFF(CURDATE(), f.emitido) <= (` seguido de la expresión de suspensión, y solo si no está pagado (se adapta la prueba existente `test_en_plazo_excluye_solo_si_no_pagado`).
   - **Mora:** `dias_mora_promedio` usa `sql_dias_mora`.
   - **Caché:** `clave_snapshot(None, Poblacion.CON_GRACIA) == "ranking:snapshot:todos:pob:con_gracia"` (verificar que `parte` vale `"todos"` cuando `buscar` es None; ajustar al formato actual) y las claves de dos poblaciones difieren.
   - Se adaptan las pruebas existentes que pasan `True`/`False`.
@@ -309,8 +310,8 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
 - [ ] **Paso 1: Pruebas que fallan.**
   - **`test_factura_repository_clasificacion.py`** prueba `_analisis_de_fila` con un objeto fila falso (`SimpleNamespace`) con `emitido`, `vencimiento`, `diapago`, `corteautomatico`, `fecha_primer_pago` (datetime con hora), `estado`, etc.:
-    - estándar pagado el 2026-12-17 10:30 → `CRITICO` y `fecha_corte_real == date(2026,12,17)`;
-    - vence el día 3 con corte 23, pagado el 2026-12-25 → `ACEPTABLE` y `fecha_corte_real == date(2026,12,26)`;
+    - estándar pagado el 2026-12-17 10:30 → `ACEPTABLE` y `fecha_corte_real == date(2026,12,17)`; pagado el 2026-12-18 → `CRITICO`;
+    - vence el día 3 con corte 23, pagado el 2026-12-26 → `ACEPTABLE`, pagado el 2026-12-27 → `CRITICO` y `fecha_corte_real == date(2026,12,26)`;
     - `vencimiento=None` y `diapago=3` → se usa el respaldo.
   - **`test_obtener_historial_usuario.py`:** el mensaje 404 contiene `"Use poblacion=todos para verlo."` cuando la población no es `TODOS`, y el caso de uso acepta `poblacion=`.
 - [ ] **Paso 2:** confirmar que fallan.
@@ -353,8 +354,9 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 - [ ] **Paso 3: Implementar.**
   - Las descripciones de los períodos en las docstrings y los esquemas dicen:
     - "OPTIMO: pagó en los primeros 10 días y antes de su suspensión";
-    - "ACEPTABLE: pagó antes de su fecha de suspensión (vencimiento + días de gracia del cliente)";
-    - "CRITICO: pagó hasta 14 días después de la suspensión".
+    - "OPTIMO: pagó del día de emisión al día 10, o por adelantado";
+    - "ACEPTABLE: pagó del día 11 hasta su fecha de suspensión (vencimiento + días de gracia del cliente)";
+    - "CRITICO: pagó después de su suspensión (hasta 14 días)".
   - `SOLO_ESTANDAR_DESC` pasa a "Obsoleto: use `poblacion`".
 - [ ] **Paso 4:** `.venv/bin/pytest -q -W error tests/unit/interfaces` en verde.
 - [ ] **Paso 5: Commit** `feat(api): parámetro poblacion en analytics (solo_estandar como alias)`.
@@ -392,17 +394,17 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
     Para cada fila, `expr_dias_suspension()` == `R.dias_suspension_de_fechas(...)`.
   - **`test_variables.py`:**
-    - Estándar en `T=2026-12-17` con una factura emitida el 12-01, vencida el 12-02 y sin pago: `facturas_vencidas == 1`. En `T=2026-12-16`, `== 0` (sin cambio frente a hoy).
-    - Cliente con `diapago=3`, `corte=23` y vencimiento 12-03, sin pago: en `T=2026-12-25`, `facturas_vencidas == 0`; en `T=2026-12-26`, `== 1`.
-    - Pago tardío: el mismo cliente pagado el 12-25 no cuenta en `pagos_tardios_3m`; pagado el 12-26 sí cuenta.
+    - Estándar con una factura emitida el 12-01, vencimiento 12-02 y sin pago: en `T=2026-12-17`, `facturas_vencidas == 0`; en `T=2026-12-18`, `== 1`.
+    - Cliente con `diapago=3`, `corte=23` y vencimiento 12-03, sin pago: en `T=2026-12-26`, `facturas_vencidas == 0`; en `T=2026-12-27`, `== 1`.
+    - Pago tardío: el mismo cliente pagado el 12-26 no cuenta en `pagos_tardios_3m`; pagado el 12-27 sí cuenta.
   - **`test_calidad.py`:** `depurar` informa `vencimientos_respaldo` (2 con dos facturas de vencimiento nulo).
   - **`test_hechos_churn.py`:** el SQL de facturas incluye `CAST(f.vencimiento AS CHAR) AS vencimiento` y el esquema resultante tiene `vencimiento: Date`.
 - [ ] **Paso 2:** confirmar que fallan.
 - [ ] **Paso 3: Implementar.**
   - **`_facturas_a_t`:** une `diapago` y `corteautomatico` del cliente y calcula `susp`.
-    - `vencida = ~pagado & (edad >= susp)`
-    - `tardio = pagado & (dias >= susp)`
-    - `puntual = pagado & (dias <= DIA_OPTIMO_MAX) & (dias < susp)`
+    - `vencida = ~pagado & (edad > susp)`
+    - `tardio = pagado & (dias > susp)`
+    - `puntual = pagado & (dias < DIAS_OPTIMO) & (dias <= susp)`
   - Se elimina la columna `corte` si ya no tiene uso.
   - Las variables y su orden en `VARIABLES` no cambian.
   - **Fixture `dataset_sintetico`:** genera `vencimiento = emitido + 1 día` y mantiene sus propiedades. Las pruebas de entrenamiento existentes deben seguir en verde.
@@ -467,7 +469,7 @@ Más una prueba ORM análoga: la compilación de `condicion_poblacion_orm(CON_GR
 
 ## Verificación final (controlador, datos reales en solo lectura, antes de desplegar)
 
-1. **Ranking estándar:** se comparan los contadores por período, viejo (imagen actual) frente a nuevo, para el ranking `estandar`. Los cambios deben estar dentro de ±10 % de las 267 facturas de la simulación y ser casi todos CRÍTICO → ACEPTABLE.
+1. **Ranking estándar:** se comparan los contadores por período, viejo (imagen actual) frente a nuevo. Simulación con la regla final: unas 6.456 facturas de 51.635 cambian (ÓPTIMO → ACEPTABLE 4.364, pagadas el día 11; CRÍTICO → ACEPTABLE 2.086, pagadas el día de la suspensión). Se aceptan ±10 %.
 2. **Ranking `con_gracia`:** entre 150 y 250 clientes más que `estandar`.
 3. **Tiempos:** el ranking en frío no debe empeorar más del 20 % frente a la medida actual.
 4. **Churn:** `entrenar --poblacion con_gracia` en una carpeta temporal. Se comparan las métricas con el modelo actual y se anotan en `docs/superpowers/specs/2026-12-17-churn-antes-despues.md`, en una sección nueva "Regla de suspensión real".
