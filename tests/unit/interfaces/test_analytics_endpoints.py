@@ -2,6 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from futuisp_analytics.domain.value_objects.poblacion import Poblacion
 from futuisp_analytics.interfaces.api.main import app
 from futuisp_analytics.interfaces.api.v1.endpoints.analytics import get_ranking_use_case
 
@@ -52,6 +53,73 @@ def test_stats_delega_en_caso_de_uso(client):
     r = client.get("/api/v1/analytics/global-stats?solo_estandar=false")
     assert r.status_code == 200
     assert r.json() == {"total_usuarios": 0, "poblacion": "todos"}
+
+
+def _pob(falso):
+    return falso.args["poblacion"]
+
+
+def test_ranking_poblacion_por_defecto_con_gracia(client, falso):
+    assert client.get("/api/v1/analytics/global-ranking").status_code == 200
+    assert _pob(falso) is Poblacion.CON_GRACIA
+
+
+def test_ranking_alias_solo_estandar_true(client, falso):
+    client.get("/api/v1/analytics/global-ranking?solo_estandar=true")
+    assert _pob(falso) is Poblacion.ESTANDAR
+
+
+def test_ranking_alias_solo_estandar_false(client, falso):
+    client.get("/api/v1/analytics/global-ranking?solo_estandar=false")
+    assert _pob(falso) is Poblacion.TODOS
+
+
+def test_ranking_poblacion_gana_sobre_alias(client, falso):
+    client.get("/api/v1/analytics/global-ranking?poblacion=todos&solo_estandar=true")
+    assert _pob(falso) is Poblacion.TODOS
+
+
+def test_ranking_poblacion_invalida_422(client):
+    assert client.get("/api/v1/analytics/global-ranking?poblacion=xx").status_code == 422
+
+
+def test_stats_poblacion_por_defecto(client):
+    assert client.get("/api/v1/analytics/global-stats").json()["poblacion"] == "con_gracia"
+
+
+def test_top_users_responde_poblacion_y_solo_estandar(monkeypatch):
+    from futuisp_analytics.interfaces.api.v1.endpoints import analytics
+    from futuisp_analytics.infrastructure.database.connection import get_db_session
+
+    llamadas = []
+
+    class RepoFalso:
+        def __init__(self, session):
+            pass
+
+        async def obtener_top_usuarios(self, **kwargs):
+            llamadas.append(kwargs)
+            return []
+
+    async def sin_cache(redis, key, ttl, calcular):
+        return await calcular()
+
+    monkeypatch.setattr(analytics, "FacturaRepositoryImpl", RepoFalso)
+    monkeypatch.setattr(analytics, "cacheado", sin_cache)
+    app.dependency_overrides[get_db_session] = lambda: None
+    try:
+        c = TestClient(app)
+        url = "/api/v1/analytics/top-users?fecha_inicio=2026-01-01&fecha_fin=2026-02-01"
+        r = c.get(url)
+        assert r.status_code == 200
+        assert r.json()["poblacion"] == "con_gracia"
+        assert r.json()["solo_estandar"] is False
+        assert llamadas[-1]["poblacion"] is Poblacion.CON_GRACIA
+        r = c.get(url + "&poblacion=estandar")
+        assert r.json()["poblacion"] == "estandar"
+        assert r.json()["solo_estandar"] is True
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_cache_clear_invalida_tambien_el_memo(monkeypatch):

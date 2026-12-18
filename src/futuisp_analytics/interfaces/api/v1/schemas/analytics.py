@@ -16,9 +16,9 @@ class MetricasMesResponse(BaseModel):
     total_monto: float = Field(..., description="Monto total facturado")
     
     # Distribución por período de pago
-    optimo: Dict[str, Any] = Field(..., description="Pagos óptimos (días 1-10)")
-    aceptable: Dict[str, Any] = Field(..., description="Pagos aceptables (día 11-corte)")
-    critico: Dict[str, Any] = Field(..., description="Pagos críticos (después de corte)")
+    optimo: Dict[str, Any] = Field(..., description="OPTIMO: pagó del día de emisión al día 10, o por adelantado")
+    aceptable: Dict[str, Any] = Field(..., description="ACEPTABLE: pagó del día 11 hasta su fecha de suspensión (vencimiento + días de gracia del cliente)")
+    critico: Dict[str, Any] = Field(..., description="CRITICO: pagó después de su suspensión (hasta 14 días)")
     pendiente: Dict[str, Any] = Field(..., description="Facturas sin pagar")
     
     # Métricas generales

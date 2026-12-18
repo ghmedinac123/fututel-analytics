@@ -25,20 +25,18 @@ from futuisp_analytics.interfaces.api.v1.schemas import MetricasMesResponse
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
-SOLO_ESTANDAR_DESC = (
-    "Solo clientes con plantilla por defecto (corte día 17) y sin promesa de pago"
+SOLO_ESTANDAR_DESC = "Obsoleto: use `poblacion`"
+POBLACION_DESC = (
+    "Población de clientes: `estandar` (diapago=2 y corteautomatico=15, sin promesa de pago), "
+    "`con_gracia` (cualquier plantilla, sin promesa de pago; por defecto) o `todos` (sin filtro). "
+    "Gana sobre `solo_estandar`."
 )
 
 
-def _poblacion_de(solo_estandar: bool) -> Poblacion:
-    """Puente temporal hasta que la Task 5 añada el parámetro `poblacion`."""
-    return Poblacion.ESTANDAR if solo_estandar else Poblacion.TODOS
-
-
-def cache_key(prefijo: str, *partes, solo_estandar: bool) -> str:
-    """Construye la clave de caché incluyendo el flag solo_estandar."""
+def cache_key(prefijo: str, *partes, poblacion: Poblacion) -> str:
+    """Construye la clave de caché terminando en la población (`:pob:<valor>`)."""
     base = ":".join([prefijo, *(str(p) for p in partes)])
-    return f"{base}:{'std1' if solo_estandar else 'std0'}"
+    return f"{base}:pob:{poblacion.value}"
 
 
 @router.get("/payment-behavior", response_model=MetricasMesResponse)
@@ -57,22 +55,26 @@ async def obtener_comportamiento_pagos(
         None,
         description="ID de zona (opcional)"
     ),
-    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
+    poblacion: Poblacion | None = Query(None, description=POBLACION_DESC),
+    solo_estandar: bool | None = Query(
+        None, deprecated=True, description=SOLO_ESTANDAR_DESC
+    ),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
     Obtiene análisis de comportamiento de pagos.
     
     Clasifica los pagos en períodos:
-    - OPTIMO: Pagos entre día 1-10
-    - ACEPTABLE: Pagos entre día 11 y día de corte
-    - CRITICO: Pagos después del día de corte
+    - OPTIMO: pagó del día de emisión al día 10, o por adelantado
+    - ACEPTABLE: pagó del día 11 hasta su fecha de suspensión (vencimiento + días de gracia del cliente)
+    - CRITICO: pagó después de su suspensión (hasta 14 días)
     - PENDIENTE: Facturas sin pagar
     """
     
+    pob = Poblacion.resolver(poblacion, solo_estandar)
     key = cache_key(
         "metricas", fecha_inicio, fecha_fin, zona_id or "all",
-        solo_estandar=solo_estandar,
+        poblacion=pob,
     )
 
     async def calcular():
@@ -80,7 +82,7 @@ async def obtener_comportamiento_pagos(
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin,
             zona_id=zona_id,
-            poblacion=_poblacion_de(solo_estandar),
+            poblacion=pob,
         )
 
     resultado = await cacheado(redis_cache, key, 300, calcular)
@@ -111,7 +113,10 @@ async def limpiar_cache(
 @router.get("/user/{usuario_id}/history")
 async def obtener_historial_usuario_endpoint(
     usuario_id: int,
-    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
+    poblacion: Poblacion | None = Query(None, description=POBLACION_DESC),
+    solo_estandar: bool | None = Query(
+        None, deprecated=True, description=SOLO_ESTANDAR_DESC
+    ),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -126,13 +131,14 @@ async def obtener_historial_usuario_endpoint(
     - Distribución por período de pago
     """
     
+    pob = Poblacion.resolver(poblacion, solo_estandar)
     key = cache_key(
-        "user", usuario_id, "history", "complete", solo_estandar=solo_estandar
+        "user", usuario_id, "history", "complete", poblacion=pob
     )
 
     async def calcular():
         return await ObtenerHistorialUsuario(FacturaRepositoryImpl(session)).execute(
-            usuario_id=usuario_id, poblacion=_poblacion_de(solo_estandar)
+            usuario_id=usuario_id, poblacion=pob
         )
 
     return await cacheado(redis_cache, key, 600, calcular)
@@ -142,7 +148,10 @@ async def obtener_historial_usuario_endpoint(
 async def obtener_analisis_anual_endpoint(
     año: int = Path(..., ge=2020, le=2030, description="Año a analizar"),
     zona_id: int | None = Query(None, description="Filtrar por zona"),
-    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
+    poblacion: Poblacion | None = Query(None, description=POBLACION_DESC),
+    solo_estandar: bool | None = Query(
+        None, deprecated=True, description=SOLO_ESTANDAR_DESC
+    ),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -154,11 +163,12 @@ async def obtener_analisis_anual_endpoint(
     - Tendencias por período
     """
     
-    key = cache_key("annual", año, zona_id or "all", solo_estandar=solo_estandar)
+    pob = Poblacion.resolver(poblacion, solo_estandar)
+    key = cache_key("annual", año, zona_id or "all", poblacion=pob)
 
     async def calcular():
         return await ObtenerAnalisisAnual(FacturaRepositoryImpl(session)).execute(
-            año=año, zona_id=zona_id, poblacion=_poblacion_de(solo_estandar)
+            año=año, zona_id=zona_id, poblacion=pob
         )
 
     return await cacheado(redis_cache, key, 1800, calcular)
@@ -170,7 +180,10 @@ async def obtener_top_usuarios_endpoint(
     fecha_fin: date = Query(..., description="Fecha fin"),
     limite: int = Query(100, ge=1, le=1000, description="Cantidad de usuarios"),
     orden: str = Query("mejor", pattern="^(mejor|peor)$", description="Ordenar por mejor o peor"),
-    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
+    poblacion: Poblacion | None = Query(None, description=POBLACION_DESC),
+    solo_estandar: bool | None = Query(
+        None, deprecated=True, description=SOLO_ESTANDAR_DESC
+    ),
     session: AsyncSession = Depends(get_db_session),
 ):
     """
@@ -181,8 +194,9 @@ async def obtener_top_usuarios_endpoint(
     - limite: Cantidad de usuarios a retornar
     """
     
+    pob = Poblacion.resolver(poblacion, solo_estandar)
     key = cache_key(
-        "top", fecha_inicio, fecha_fin, limite, orden, solo_estandar=solo_estandar
+        "top", fecha_inicio, fecha_fin, limite, orden, poblacion=pob
     )
 
     async def calcular():
@@ -191,14 +205,15 @@ async def obtener_top_usuarios_endpoint(
             fecha_fin=fecha_fin,
             limite=limite,
             orden=orden,
-            poblacion=_poblacion_de(solo_estandar),
+            poblacion=pob,
         )
 
     resultado = await cacheado(redis_cache, key, 300, calcular)
     return {
         "periodo": f"{fecha_inicio} a {fecha_fin}",
         "orden": orden,
-        "solo_estandar": solo_estandar,
+        "poblacion": pob.value,
+        "solo_estandar": pob is Poblacion.ESTANDAR,
         "total_usuarios": len(resultado),
         "usuarios": resultado,
     }
@@ -242,7 +257,10 @@ async def obtener_ranking_global_endpoint(
         pattern="^(CRITICO|ALTO|MEDIO|BAJO)$",
         description="Filtrar por nivel de riesgo"
     ),
-    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
+    poblacion: Poblacion | None = Query(None, description=POBLACION_DESC),
+    solo_estandar: bool | None = Query(
+        None, deprecated=True, description=SOLO_ESTANDAR_DESC
+    ),
     use_case: ObtenerRankingGlobal = Depends(get_ranking_use_case),
 ):
     """
@@ -263,20 +281,24 @@ async def obtener_ranking_global_endpoint(
 ```
     """
     
+    pob = Poblacion.resolver(poblacion, solo_estandar)
     return await use_case.execute(
         pagina=pagina,
         por_pagina=por_pagina,
         orden=orden,
         buscar=buscar,
         nivel_riesgo=nivel_riesgo,
-        poblacion=Poblacion.ESTANDAR if solo_estandar else Poblacion.TODOS,
+        poblacion=pob,
     )
 
 
 
 @router.get("/global-stats")
 async def obtener_estadisticas_globales(
-    solo_estandar: bool = Query(True, description=SOLO_ESTANDAR_DESC),
+    poblacion: Poblacion | None = Query(None, description=POBLACION_DESC),
+    solo_estandar: bool | None = Query(
+        None, deprecated=True, description=SOLO_ESTANDAR_DESC
+    ),
     use_case: ObtenerRankingGlobal = Depends(get_ranking_use_case),
 ):
     """
@@ -299,6 +321,4 @@ async def obtener_estadisticas_globales(
         "facturas_morosas": 146000
     }
     """
-    return await use_case.estadisticas(
-        Poblacion.ESTANDAR if solo_estandar else Poblacion.TODOS
-    )
+    return await use_case.estadisticas(Poblacion.resolver(poblacion, solo_estandar))
