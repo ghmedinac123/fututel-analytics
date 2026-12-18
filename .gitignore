@@ -11,3 +11,4 @@ venv/
 .env.production
 models/
 .superpowers/
+logs/
